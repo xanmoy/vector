@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Vector Logo" width="96">
+  <img src="https://github.com/xanmoy/vector/blob/main/assets/icon.png" alt="Vector Logo" width="96">
 </p>
 
 <h1 align="center">Vector</h1>
@@ -10,12 +10,35 @@
 
 <p align="center">
   Built primarily in Rust with real PTY sessions, VT terminal emulation,
-  modern text shaping, and a GPU-accelerated WGPU rendering architecture.
+  modern text shaping, and GPU-accelerated WGPU rendering.
 </p>
 
 <p align="center">
-  <a href="LICENSE">GPL-3.0-or-later</a> ·
-  <a href="Documentation.md">Documentation</a>
+  <a href="https://github.com/xanmoy/vector/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg" alt="License: GPL v3+">
+  </a>
+  <a href="https://github.com/xanmoy/vector">
+    <img src="https://img.shields.io/badge/platform-Linux-111827.svg" alt="Platform: Linux">
+  </a>
+  <a href="https://www.rust-lang.org/">
+    <img src="https://img.shields.io/badge/built%20with-Rust-orange.svg" alt="Built with Rust">
+  </a>
+  <a href="https://wgpu.rs/">
+    <img src="https://img.shields.io/badge/graphics-WGPU-7c3aed.svg" alt="Graphics: WGPU">
+  </a>
+  <a href="https://github.com/xanmoy/vector/blob/main/docs/Documentation.md">
+    <img src="https://img.shields.io/badge/docs-Documentation-4c566a.svg" alt="Documentation">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/xanmoy/vector">GitHub</a>
+  ·
+  <a href="https://github.com/xanmoy/vector/issues">Issues</a>
+  ·
+  <a href="https://github.com/xanmoy/vector/discussions">Discussions</a>
+  ·
+  <a href="https://github.com/xanmoy/vector/blob/main/docs/Documentation.md">Documentation</a>
 </p>
 
 ---
