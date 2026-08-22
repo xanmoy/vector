@@ -1,0 +1,509 @@
+// Terminal emulator: Winit + WGPU + PTY + VT parser.
+// Keyboard input is sent to the PTY, shell output is parsed into
+// terminal state, and TextRenderer prepares the terminal text for GPU rendering.
+
+mod pty;
+mod renderer;
+mod terminal;
+
+use std::sync::{Arc, mpsc::Receiver};
+
+use anyhow::Result;
+
+use pty::process::Pty;
+
+use renderer::text::TextRenderer;
+
+use terminal::{Terminal, TerminalParser};
+
+use winit::{
+    application::ApplicationHandler,
+    dpi::PhysicalSize,
+    event::{ElementState, KeyEvent, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Window, WindowId},
+};
+
+struct TerminalApp {
+    window: Option<Arc<Window>>,
+    renderer: Option<Renderer>,
+
+    // Running shell / process.
+    pty: Option<Pty>,
+
+    // Bytes produced by the PTY reader.
+    pty_rx: Option<Receiver<Vec<u8>>>,
+
+    // Terminal state.
+    terminal: Option<Terminal>,
+
+    // Persistent VT parser.
+    parser: Option<TerminalParser>,
+}
+
+struct Renderer {
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    size: PhysicalSize<u32>,
+
+    // Text shaping / layout.
+    text: TextRenderer,
+}
+
+impl TerminalApp {
+    fn new() -> Self {
+        Self {
+            window: None,
+            renderer: None,
+            pty: None,
+            pty_rx: None,
+            terminal: None,
+            parser: None,
+        }
+    }
+
+    // ---------------------------------------------------------
+    // Keyboard → PTY
+    // ---------------------------------------------------------
+
+    fn handle_key_event(&mut self, event: KeyEvent) {
+        if event.state != ElementState::Pressed {
+            return;
+        }
+
+        println!("KEY EVENT: {:?}", event.physical_key);
+
+        let Some(pty) = &mut self.pty else {
+            return;
+        };
+
+        // Normal text input.
+        //
+        // This handles characters such as:
+        //
+        // a b c
+        // 1 2 3
+        // @ # $
+        // etc.
+        if let Some(text) = event.text {
+            if !text.is_empty() {
+                if let Err(error) = pty.write(text.as_bytes()) {
+                    eprintln!("PTY write error: {error}");
+                }
+
+                return;
+            }
+        }
+
+        // Terminal control keys.
+        let bytes: &[u8] = match event.physical_key {
+            // Enter
+            PhysicalKey::Code(KeyCode::Enter) => b"\r",
+
+            // Backspace
+            PhysicalKey::Code(KeyCode::Backspace) => b"\x7f",
+
+            // Tab
+            PhysicalKey::Code(KeyCode::Tab) => b"\t",
+
+            // Escape
+            PhysicalKey::Code(KeyCode::Escape) => b"\x1b",
+
+            // Arrow keys
+            PhysicalKey::Code(KeyCode::ArrowUp) => b"\x1b[A",
+
+            PhysicalKey::Code(KeyCode::ArrowDown) => b"\x1b[B",
+
+            PhysicalKey::Code(KeyCode::ArrowRight) => b"\x1b[C",
+
+            PhysicalKey::Code(KeyCode::ArrowLeft) => b"\x1b[D",
+
+            // Home / End
+            PhysicalKey::Code(KeyCode::Home) => b"\x1b[H",
+
+            PhysicalKey::Code(KeyCode::End) => b"\x1b[F",
+
+            // Delete
+            PhysicalKey::Code(KeyCode::Delete) => b"\x1b[3~",
+
+            // Page Up / Page Down
+            PhysicalKey::Code(KeyCode::PageUp) => b"\x1b[5~",
+
+            PhysicalKey::Code(KeyCode::PageDown) => b"\x1b[6~",
+
+            _ => return,
+        };
+
+        if let Err(error) = pty.write(bytes) {
+            eprintln!("PTY write error: {error}");
+        }
+    }
+
+    // ---------------------------------------------------------
+    // PTY → Terminal
+    // ---------------------------------------------------------
+
+    fn process_pty_output(&mut self) {
+        let mut chunks = Vec::new();
+
+        if let Some(rx) = &self.pty_rx {
+            while let Ok(data) = rx.try_recv() {
+                chunks.push(data);
+            }
+        }
+
+        for data in chunks {
+            if let (Some(terminal), Some(parser)) = (&mut self.terminal, &mut self.parser) {
+                parser.process(terminal, &data);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // Terminal → Text renderer
+    // ---------------------------------------------------------
+
+    fn update_renderer(&mut self) {
+        let Some(terminal) = &self.terminal else {
+            return;
+        };
+
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
+
+        renderer.text.update(terminal);
+    }
+
+    // ---------------------------------------------------------
+    // WGPU rendering
+    // ---------------------------------------------------------
+
+    fn render(&mut self) {
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+
+        let output = match renderer.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
+
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
+
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                let size = renderer.size;
+                renderer.resize(size);
+                return;
+            }
+
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                return;
+            }
+
+            wgpu::CurrentSurfaceTexture::Validation => {
+                eprintln!("Surface validation error.");
+                return;
+            }
+        };
+
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Terminal Render Encoder"),
+            });
+
+        {
+            let _render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Terminal Render Pass"),
+
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.04,
+                            g: 0.04,
+                            b: 0.05,
+                            a: 1.0,
+                        }),
+
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+
+        renderer.queue.submit(Some(encoder.finish()));
+
+        renderer.queue.present(output);
+    }
+}
+
+// =============================================================
+// Renderer
+// =============================================================
+
+impl Renderer {
+    async fn new(window: Arc<Window>) -> Self {
+        let size = window.inner_size();
+
+        println!("Creating WGPU instance...");
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+
+            flags: wgpu::InstanceFlags::default(),
+
+            memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+
+            backend_options: wgpu::BackendOptions::default(),
+
+            display: None,
+        });
+
+        println!("Creating WGPU surface...");
+
+        let surface = instance
+            .create_surface(window)
+            .expect("Failed to create WGPU surface");
+
+        println!("Requesting GPU adapter...");
+
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+
+                compatible_surface: Some(&surface),
+
+                force_fallback_adapter: false,
+
+                ..Default::default()
+            })
+            .await
+            .expect("Failed to find a suitable GPU adapter");
+
+        let adapter_info = adapter.get_info();
+
+        println!("GPU: {}", adapter_info.name);
+
+        println!("Backend: {:?}", adapter_info.backend);
+
+        println!("Creating GPU device...");
+
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("Terminal GPU Device"),
+
+                required_features: wgpu::Features::empty(),
+
+                required_limits: wgpu::Limits::default(),
+
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+
+                memory_hints: wgpu::MemoryHints::Performance,
+
+                trace: wgpu::Trace::Off,
+            })
+            .await
+            .expect("Failed to create GPU device");
+
+        println!("GPU device created.");
+
+        let config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .expect("Surface is not supported by this GPU");
+
+        surface.configure(&device, &config);
+
+        println!("WGPU surface configured.");
+
+        let text = TextRenderer::new();
+
+        println!("Text renderer initialized.");
+
+        Self {
+            surface,
+            device,
+            queue,
+            config,
+            size,
+            text,
+        }
+    }
+
+    fn resize(&mut self, size: PhysicalSize<u32>) {
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+
+        self.size = size;
+
+        self.config.width = size.width;
+
+        self.config.height = size.height;
+
+        self.surface.configure(&self.device, &self.config);
+    }
+}
+
+// =============================================================
+// Winit application
+// =============================================================
+
+impl ApplicationHandler for TerminalApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+
+        println!("Creating window...");
+
+        let window = event_loop
+            .create_window(
+                Window::default_attributes()
+                    .with_title("Terminal")
+                    .with_inner_size(winit::dpi::LogicalSize::new(1000.0, 650.0)),
+            )
+            .expect("Failed to create window");
+
+        let window = Arc::new(window);
+
+        println!("Window created.");
+
+        let renderer = pollster::block_on(Renderer::new(Arc::clone(&window)));
+
+        println!("Renderer initialized.");
+
+        // -----------------------------------------------------
+        // PTY
+        // -----------------------------------------------------
+
+        println!("Starting PTY...");
+
+        let (pty, rx) = match Pty::spawn() {
+            Ok(result) => result,
+
+            Err(error) => {
+                eprintln!("Failed to start PTY: {error}");
+
+                return;
+            }
+        };
+
+        println!("PTY started.");
+
+        self.pty = Some(pty);
+        self.pty_rx = Some(rx);
+
+        // -----------------------------------------------------
+        // Terminal
+        // -----------------------------------------------------
+
+        // Temporary terminal size.
+        //
+        // Later this will be calculated from:
+        //
+        // window size
+        //      ↓
+        // font metrics
+        //      ↓
+        // columns × rows
+        //      ↓
+        // PTY resize
+
+        self.terminal = Some(Terminal::new(120, 40));
+
+        self.parser = Some(TerminalParser::new());
+
+        // -----------------------------------------------------
+        // Finish initialization
+        // -----------------------------------------------------
+
+        self.window = Some(window);
+        self.renderer = Some(renderer);
+
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            // -------------------------------------------------
+            // Close
+            // -------------------------------------------------
+            WindowEvent::CloseRequested => {
+                println!("Closing terminal...");
+
+                event_loop.exit();
+            }
+
+            // -------------------------------------------------
+            // Resize
+            // -------------------------------------------------
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(size);
+                }
+
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+
+            // -------------------------------------------------
+            // Keyboard
+            // -------------------------------------------------
+            WindowEvent::KeyboardInput { event, .. } => {
+                self.handle_key_event(event);
+            }
+
+            // -------------------------------------------------
+            // Redraw
+            // -------------------------------------------------
+            WindowEvent::RedrawRequested => {
+                self.process_pty_output();
+
+                self.update_renderer();
+
+                self.render();
+            }
+
+            _ => {}
+        }
+    }
+}
+
+// =============================================================
+// Main
+// =============================================================
+
+fn main() -> Result<()> {
+    println!("Starting terminal...");
+
+    let event_loop = EventLoop::new()?;
+
+    let mut app = TerminalApp::new();
+
+    event_loop.run_app(&mut app)?;
+
+    Ok(())
+}
