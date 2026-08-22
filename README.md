@@ -1,48 +1,55 @@
-# Vector
+<p align="center">
+  <img src="assets/logo.png" alt="Vector Logo" width="96">
+</p>
+
+<h1 align="center">Vector</h1>
 
 <p align="center">
   <strong>A modern, high-performance terminal emulator for Linux.</strong>
 </p>
 
 <p align="center">
-  Built primarily in Rust with a native windowing layer, real PTY sessions,
-  a VT terminal emulator, and a GPU-accelerated rendering architecture.
+  Built primarily in Rust with real PTY sessions, VT terminal emulation,
+  modern text shaping, and a GPU-accelerated WGPU rendering architecture.
+</p>
+
+<p align="center">
+  <a href="LICENSE">GPL-3.0-or-later</a> ·
+  <a href="Documentation.md">Documentation</a>
 </p>
 
 ---
 
 ## Overview
 
-**Vector** is a terminal emulator for Linux designed from the ground up around a clean separation between the terminal application, the shell, the terminal emulator, and the renderer.
+**Vector** is a Linux terminal emulator designed around a strict separation between the graphical application, PTY/session management, terminal emulation, and rendering.
 
-Vector does **not** replace your shell.
+Vector is **not a shell**.
 
 Your existing `zsh`, `bash`, `fish`, `sh`, `tmux`, `ssh`, and other terminal programs continue to work normally. Vector provides the graphical terminal environment in which those programs run.
 
-The fundamental model is:
-
 ```text
-                 Vector
-                    │
-        ┌───────────┴───────────┐
-        │                       │
-     Input                   Renderer
-        │                       │
-        └──────────┬────────────┘
-                   │
-            Terminal Emulator
-                   │
-              VT Parser
-                   │
-            Terminal State
-                   │
-                  PTY
-                   │
-                 Shell
-            zsh / bash / fish
+                         Vector
+                            │
+              ┌─────────────┴─────────────┐
+              │                           │
+            Input                      Renderer
+              │                           │
+              └─────────────┬─────────────┘
+                            │
+                     Terminal Emulator
+                            │
+                        VT Parser
+                            │
+                     Terminal State
+                            │
+                           PTY
+                            │
+                          Shell
+                    zsh / bash / fish
 ```
 
-The long-term goal is to build a serious terminal emulator comparable in capability to established Linux terminals while maintaining a modern Rust architecture and a high-performance GPU rendering pipeline.
+The long-term goal is a serious, native Linux terminal with excellent compatibility, responsive interaction, and a modern GPU rendering pipeline.
 
 ---
 
@@ -50,7 +57,7 @@ The long-term goal is to build a serious terminal emulator comparable in capabil
 
 ### Native Rust Architecture
 
-Vector is primarily implemented in Rust, with subsystem boundaries designed for maintainability, correctness, and performance.
+Vector is primarily written in Rust, with explicit subsystem boundaries designed for correctness, maintainability, and performance.
 
 ### Real PTY Sessions
 
@@ -66,12 +73,14 @@ The shell remains a separate process.
 
 ### Full Terminal Emulation
 
-The terminal emulator maintains:
+The terminal core is responsible for terminal semantics rather than the renderer.
+
+It maintains:
 
 - screen cells
 - cursor state
 - terminal modes
-- escape-sequence state
+- VT/ANSI parser state
 - colors
 - text attributes
 - scrolling
@@ -80,9 +89,9 @@ The terminal emulator maintains:
 
 ### GPU Rendering
 
-Vector uses **WGPU** as the rendering abstraction.
+Vector uses **WGPU** as its graphics abstraction.
 
-The intended rendering pipeline is:
+The target rendering pipeline is:
 
 ```text
 Terminal Screen
@@ -94,7 +103,7 @@ Text Layout
 Glyph Cache
       │
       ▼
-GPU Buffers
+GPU Buffers / Glyph Atlas
       │
       ▼
 WGPU
@@ -105,175 +114,227 @@ Window
 
 ### Modern Text Stack
 
-Vector uses `cosmic-text` for text layout and shaping, with the rendering architecture designed to evolve toward a persistent glyph cache and GPU glyph atlas.
+Vector uses `cosmic-text` for:
+
+- font discovery
+- font fallback
+- Unicode text handling
+- text shaping
+- glyph layout
 
 ### Shell Agnostic
 
-Vector does not care whether you use:
+Vector does not implement a shell. It works with the shell already installed on your system.
+
+Examples:
 
 ```text
 zsh
 bash
 fish
 sh
-nushell
+nu
 tmux
 ```
 
-or another terminal program.
-
 ### SSH Friendly
 
-SSH is simply another terminal workload:
+SSH works through the same PTY and terminal-emulation pipeline:
 
 ```text
 Vector → PTY → ssh → Remote Shell
 ```
 
-Future versions may provide native session management around SSH without reinventing the SSH protocol.
+Native SSH session management is planned for a future release.
 
 ---
 
 ## Current Status
 
-Vector is an **early-stage engineering project**.
+Vector is an **early-stage engineering project** and is not production-ready.
 
-The current implementation has already established the core foundation:
+### Implemented
 
-- native application window
-- WGPU initialization
-- GPU surface configuration
-- PTY creation
-- shell spawning
-- PTY output handling
-- terminal screen representation
-- cursor state
-- VT parsing foundation
-- keyboard event handling
-- text shaping integration
-- glyph rasterization experiments
+- [x] Native application window
+- [x] WGPU initialization
+- [x] GPU surface configuration
+- [x] PTY creation
+- [x] Shell spawning
+- [x] PTY output handling
+- [x] Terminal screen representation
+- [x] Cursor state
+- [x] Basic VT parsing
+- [x] Keyboard event handling
+- [x] `cosmic-text` integration
+- [x] Glyph rasterization experiments
 
-The graphical terminal renderer is still under active development.
+### In Development
 
-Vector is **not production-ready yet**.
-
----
-
-## Architecture
-
-```text
-┌──────────────────────────────────────────────────────────────┐
-│                         Vector Application                    │
-├──────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌──────────────┐     ┌────────────────┐     ┌─────────────┐ │
-│  │    Input     │────▶│    Session     │────▶│    PTY      │ │
-│  │ Keyboard     │     │                │     │             │ │
-│  │ Mouse        │     │ Terminal       │     │ Shell       │ │
-│  │ IME          │     │ Emulator       │     │ Process     │ │
-│  └──────────────┘     └───────┬────────┘     └──────┬──────┘ │
-│                               │                     │        │
-│                               │              stdout │        │
-│                               │                     ▼        │
-│                         ┌─────▼──────┐          PTY Input    │
-│                         │ VT Parser  │                     │
-│                         └─────┬──────┘                     │
-│                               │                            │
-│                         ┌─────▼──────┐                     │
-│                         │  Terminal  │                     │
-│                         │   Screen   │                     │
-│                         │   Cursor   │                     │
-│                         └─────┬──────┘                     │
-│                               │                            │
-│                         ┌─────▼──────┐                     │
-│                         │ Text/Glyph │                     │
-│                         │   System   │                     │
-│                         └─────┬──────┘                     │
-│                               │                            │
-│                         ┌─────▼──────┐                     │
-│                         │   WGPU     │                     │
-│                         │  Renderer  │                     │
-│                         └────────────┘                     │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-```
+- [ ] Interactive graphical terminal rendering
+- [ ] Persistent VT parser
+- [ ] PTY keyboard input
+- [ ] Complete ANSI/VT compatibility
+- [ ] GPU glyph atlas
+- [ ] Efficient cell rendering
+- [ ] Cursor rendering
+- [ ] Selection and clipboard
 
 ---
 
-## Repository Structure
+# Installation
 
-The project is being developed incrementally. The architecture is expected to grow toward:
+Vector currently targets Linux. The primary development environment is Fedora, but the project is designed around standard Linux/Wayland components.
 
-```text
-src/
-├── main.rs
-│
-├── pty/
-│   ├── mod.rs
-│   └── process.rs
-│
-├── terminal/
-│   ├── mod.rs
-│   ├── cell.rs
-│   ├── cursor.rs
-│   ├── screen.rs
-│   └── emulator.rs
-│
-├── renderer/
-│   ├── mod.rs
-│   └── text.rs
-│
-├── input/
-│
-├── session/
-│
-├── config/
-│
-└── ui/
-```
+## Prerequisites
 
-Not every planned module exists yet.
+Before building Vector, install:
 
-The repository structure will evolve as each subsystem becomes independently useful.
+- Git
+- Rust toolchain
+- Cargo
+- C compiler
+- C++ compiler
+- Make
+- `pkg-config`
+- Wayland development files
+- `libxkbcommon` development files
+- Fontconfig development files
+- FreeType development files
+- Vulkan development/loader files
+- a working graphics driver
 
 ---
 
-## Installation
+## Fedora
 
-### Fedora
-
-Vector is currently developed primarily on Linux/Fedora.
-
-Install the required development dependencies:
+On Fedora 44, install the development toolchain and native dependencies:
 
 ```bash
 sudo dnf install \
     gcc \
     gcc-c++ \
     make \
-    pkg-config \
+    pkgconf-pkg-config \
     wayland-devel \
     libxkbcommon-devel \
-    fontconfig-devel
+    fontconfig-devel \
+    freetype-devel \
+    vulkan-loader-devel \
+    vulkan-headers
 ```
 
-Install Rust using Rustup if Rust is not already available:
+Fedora provides `wayland-devel` and `vulkan-loader-devel` as the relevant development packages for Wayland/Vulkan development. citeturn0search3turn0search14
+
+If you already have some of these packages installed, DNF will simply report them as already installed.
+
+### Verify the toolchain
+
+```bash
+gcc --version
+g++ --version
+make --version
+pkg-config --version
+```
+
+Verify Vulkan:
+
+```bash
+vulkaninfo --summary
+```
+
+If `vulkaninfo` is not installed:
+
+```bash
+sudo dnf install vulkan-tools
+```
+
+A working Vulkan driver is also required for the GPU backend used by WGPU.
+
+---
+
+## Ubuntu / Debian
+
+Install the build toolchain and development libraries:
+
+```bash
+sudo apt update
+
+sudo apt install \
+    build-essential \
+    pkg-config \
+    libwayland-dev \
+    libxkbcommon-dev \
+    libfontconfig1-dev \
+    libfreetype6-dev \
+    libvulkan-dev \
+    vulkan-tools
+```
+
+Then verify:
+
+```bash
+gcc --version
+cargo --version
+vulkaninfo --summary
+```
+
+---
+
+## Arch Linux
+
+Install the development toolchain and required libraries:
+
+```bash
+sudo pacman -S --needed \
+    base-devel \
+    pkgconf \
+    wayland \
+    libxkbcommon \
+    fontconfig \
+    freetype2 \
+    vulkan-headers \
+    vulkan-icd-loader \
+    vulkan-tools
+```
+
+Fontconfig and FreeType provide the font discovery/rendering stack used by Linux applications, while Vulkan's loader and headers provide the graphics development/runtime pieces. citeturn0search0turn0search9
+
+---
+
+## Rust
+
+Vector uses the stable Rust toolchain.
+
+If Rust is not installed:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Restart your shell or load Cargo:
+Load Cargo into the current shell:
 
 ```bash
 source "$HOME/.cargo/env"
 ```
 
+Verify:
+
+```bash
+rustc --version
+cargo --version
+```
+
+Update Rust:
+
+```bash
+rustup update stable
+```
+
 ---
 
-## Building from Source
+# Building from Source
 
-Clone the repository:
+Clone Vector:
 
 ```bash
 git clone <repository-url>
@@ -298,7 +359,7 @@ Run:
 cargo run
 ```
 
-Release build:
+For an optimized build:
 
 ```bash
 cargo build --release
@@ -312,55 +373,198 @@ cargo run --release
 
 ---
 
-## Development Commands
+# Development Commands
 
-Check:
+### Check
 
 ```bash
 cargo check
 ```
 
-Build:
+### Build
 
 ```bash
 cargo build
 ```
 
-Run:
+### Run
 
 ```bash
 cargo run
 ```
 
-Format:
-
-```bash
-cargo fmt
-```
-
-Lint:
-
-```bash
-cargo clippy
-```
-
-Test:
-
-```bash
-cargo test
-```
-
-Release:
+### Release
 
 ```bash
 cargo build --release
 ```
 
+### Format
+
+```bash
+cargo fmt
+```
+
+### Lint
+
+```bash
+cargo clippy
+```
+
+### Test
+
+```bash
+cargo test
+```
+
+### Full local check
+
+Before committing a substantial change:
+
+```bash
+cargo fmt --check
+cargo check
+cargo clippy
+cargo test
+```
+
 ---
 
-## Terminal Sessions
+# Architecture
 
-Every Vector terminal session is conceptually:
+```text
+┌──────────────────────────────────────────────────────────────┐
+│                       Vector Application                     │
+├──────────────────────────────────────────────────────────────┤
+│                                                              │
+│  ┌──────────────┐     ┌────────────────┐     ┌────────────┐ │
+│  │    Input     │────▶│    Session     │────▶│    PTY     │ │
+│  │ Keyboard     │     │                │     │            │ │
+│  │ Mouse        │     │ Terminal       │     │ Shell      │ │
+│  │ IME          │     │ Emulator       │     │ Process    │ │
+│  └──────────────┘     └───────┬────────┘     └─────┬──────┘ │
+│                               │                    │        │
+│                               ▼                    │        │
+│                         ┌────────────┐             │        │
+│                         │ VT Parser  │◀────────────┘        │
+│                         └─────┬──────┘                      │
+│                               │                             │
+│                         ┌─────▼──────┐                      │
+│                         │  Terminal  │                      │
+│                         │   Screen   │                      │
+│                         │   Cursor   │                      │
+│                         └─────┬──────┘                      │
+│                               │                             │
+│                         ┌─────▼──────┐                      │
+│                         │ Text/Glyph │                      │
+│                         │   System   │                      │
+│                         └─────┬──────┘                      │
+│                               │                             │
+│                         ┌─────▼──────┐                      │
+│                         │    WGPU    │                      │
+│                         │  Renderer  │                      │
+│                         └────────────┘                      │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+---
+
+# Repository Structure
+
+```text
+vector/
+├── Cargo.toml
+├── Cargo.lock
+├── LICENSE
+├── README.md
+│
+├── docs/
+│   └── Documentation.md
+│
+├── assets/
+│   └── vector-logo.svg
+│
+└── src/
+    ├── main.rs
+    │
+    ├── pty/
+    │   ├── mod.rs
+    │   └── process.rs
+    │
+    ├── terminal/
+    │   ├── mod.rs
+    │   ├── cell.rs
+    │   ├── cursor.rs
+    │   ├── screen.rs
+    │   └── emulator.rs
+    │
+    ├── renderer/
+    │   ├── mod.rs
+    │   └── text.rs
+    │
+    ├── input/
+    ├── session/
+    ├── config/
+    └── ui/
+```
+
+Not every planned module exists yet. The repository will grow incrementally as each subsystem becomes independently useful.
+
+---
+
+# Terminal Data Flow
+
+## Input
+
+```text
+Keyboard Event
+      │
+      ▼
+Input Translation
+      │
+      ▼
+Terminal Mode
+      │
+      ▼
+PTY Writer
+      │
+      ▼
+Shell / Application
+```
+
+## Output
+
+```text
+Shell / Application
+      │
+      ▼
+PTY
+      │
+      ▼
+PTY Reader
+      │
+      ▼
+VT Parser
+      │
+      ▼
+Terminal State
+      │
+      ▼
+Text / Glyph System
+      │
+      ▼
+GPU Renderer
+      │
+      ▼
+Window
+```
+
+---
+
+# Terminal Sessions
+
+A Vector session conceptually contains:
 
 ```text
 Session
@@ -375,118 +579,59 @@ Session
 └── Renderer
 ```
 
-This allows multiple sessions to eventually coexist inside:
+This architecture allows future support for:
 
 - tabs
-- panes
-- windows
+- split panes
+- multiple windows
 - background sessions
+- session restoration
 
 ---
 
-## Terminal Input
+# Text Rendering
 
-Keyboard input follows:
+Vector's text stack is based on `cosmic-text`.
 
-```text
-Keyboard Event
-      │
-      ▼
-Input Translation
-      │
-      ▼
-Terminal / PTY
-      │
-      ▼
-Shell
-```
-
-For example:
-
-```text
-User presses "a"
-        ↓
-Vector receives key event
-        ↓
-Vector writes "a" to PTY
-        ↓
-Shell receives "a"
-```
-
-Terminal applications can also request special keyboard and mouse modes. Those modes are part of the terminal emulator rather than the shell.
-
----
-
-## Terminal Output
-
-Shell and terminal applications write bytes into the PTY.
-
-```text
-Shell / Application
-        │
-        ▼
-PTY
-        │
-        ▼
-Vector PTY Reader
-        │
-        ▼
-VT Parser
-        │
-        ▼
-Terminal State
-        │
-        ▼
-Renderer
-```
-
-This is the central data path of Vector.
-
----
-
-## Text Rendering
-
-Vector uses `cosmic-text` for:
-
-- font discovery
-- font fallback
-- Unicode text handling
-- shaping
-- glyph layout
-
-The long-term renderer is expected to use:
+The target pipeline is:
 
 ```text
 Character
-   ↓
+   │
+   ▼
 Font Selection
-   ↓
+   │
+   ▼
 Text Shaping
-   ↓
+   │
+   ▼
 Glyph ID
-   ↓
+   │
+   ▼
 Glyph Cache
-   ↓
+   │
+   ▼
 Glyph Atlas
-   ↓
+   │
+   ▼
 GPU
 ```
 
-The current implementation is deliberately incremental and is not yet the final renderer.
+The current implementation is intentionally incremental. Glyph rasterization is being established before the final GPU atlas/cell renderer is introduced.
 
 ---
 
-## SSH
+# SSH
 
-Vector does not need to implement the SSH protocol itself.
+Vector does not need to implement the SSH protocol to support SSH sessions.
 
-Normal usage works through the user's installed SSH client:
+Normal usage:
 
 ```bash
 ssh user@example.com
 ```
 
-Conceptually:
+Architecture:
 
 ```text
 Vector
@@ -504,13 +649,13 @@ Remote SSH Server
 Remote Shell
 ```
 
-Native SSH session management is a future feature.
+Native SSH session management is planned separately from the terminal core.
 
 ---
 
-## Planned Features
+# Planned Features
 
-### Terminal Core
+## Terminal Core
 
 - [ ] Persistent VT parser
 - [ ] Comprehensive ANSI/VT compatibility
@@ -520,12 +665,12 @@ Native SSH session management is a future feature.
 - [ ] Terminal modes
 - [ ] Alternate screen
 - [ ] Scrollback
-- [ ] Proper scrolling
+- [ ] Scrolling
 - [ ] Resize propagation
 - [ ] OSC support
 - [ ] Hyperlinks
 
-### Rendering
+## Renderer
 
 - [x] WGPU initialization
 - [x] Text shaping prototype
@@ -539,7 +684,7 @@ Native SSH session management is a future feature.
 - [ ] Efficient frame scheduling
 - [ ] HiDPI support
 
-### Interaction
+## Interaction
 
 - [x] Basic keyboard event handling
 - [ ] Complete keyboard translation
@@ -550,7 +695,7 @@ Native SSH session management is a future feature.
 - [ ] Search
 - [ ] URL detection
 
-### Sessions
+## Sessions
 
 - [ ] Tabs
 - [ ] Split panes
@@ -560,7 +705,7 @@ Native SSH session management is a future feature.
 - [ ] SSH management
 - [ ] Container workflows
 
-### User Experience
+## User Experience
 
 - [ ] Themes
 - [ ] Configuration
@@ -574,7 +719,7 @@ Native SSH session management is a future feature.
 
 ---
 
-## Performance
+# Performance
 
 Performance is a first-class engineering requirement.
 
@@ -583,37 +728,54 @@ Vector is intended to minimize:
 - input latency
 - unnecessary redraws
 - memory allocations
-- glyph rasterization
+- repeated glyph rasterization
 - CPU/GPU synchronization
-- terminal-state copying
+- unnecessary terminal-state copying
 
-Performance decisions should be validated with benchmarks rather than assumptions.
+Important future benchmark workloads include:
+
+```text
+cat large_file
+yes
+git diff
+cargo build
+htop
+vim
+neovim
+tmux
+ssh
+Unicode-heavy output
+ANSI-heavy output
+```
+
+Performance decisions should be based on measurements rather than assumptions.
 
 ---
 
-## Contributing
+# Contributing
 
 Vector is an engineering project and contributions are welcome.
 
 Before implementing a significant feature:
 
 1. Understand the relevant subsystem.
-2. Check the architecture documentation.
-3. Define the expected behavior.
+2. Read the architecture documentation.
+3. Define expected behavior.
 4. Identify compatibility implications.
-5. Identify performance implications.
-6. Implement the smallest correct change.
-7. Add or update tests.
-8. Run formatting and linting.
-9. Document architectural changes.
+5. Identify security implications.
+6. Identify performance implications.
+7. Implement the smallest correct change.
+8. Add or update tests.
+9. Run formatting and linting.
+10. Update documentation.
 
 For significant architectural changes, discuss the design before implementation.
 
-See [`docs/Documentation.md`](docs/Documentation.md) for the complete engineering workflow.
+See [`docs/Documentation.md`](docs/Documentation.md) for the engineering architecture and development workflow.
 
 ---
 
-## Design Philosophy
+# Design Philosophy
 
 Vector follows three fundamental rules:
 
@@ -631,15 +793,15 @@ It should become an excellent terminal.
 
 ---
 
-## License
+# License
 
-Vector is licensed under the GNU General Public License v3.0 or later.
+Vector is licensed under the **GNU General Public License v3.0 or later**.
 
 See [`LICENSE`](LICENSE).
 
 ---
 
-## Project Status
+# Project Status
 
 Vector is experimental software under active development.
 

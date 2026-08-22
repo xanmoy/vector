@@ -215,12 +215,12 @@ impl TerminalApp {
         let mut encoder = renderer
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Terminal Render Encoder"),
+                label: Some("Vector Render Encoder"),
             });
 
         {
             let _render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Terminal Render Pass"),
+                label: Some("Vector Render Pass"),
 
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -305,7 +305,7 @@ impl Renderer {
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("Terminal GPU Device"),
+                label: Some("Vector GPU Device"),
 
                 required_features: wgpu::Features::empty(),
 
@@ -374,7 +374,7 @@ impl ApplicationHandler for TerminalApp {
         let window = event_loop
             .create_window(
                 Window::default_attributes()
-                    .with_title("Terminal")
+                    .with_title("Vector")
                     .with_inner_size(winit::dpi::LogicalSize::new(1000.0, 650.0)),
             )
             .expect("Failed to create window");
@@ -451,7 +451,7 @@ impl ApplicationHandler for TerminalApp {
             // Close
             // -------------------------------------------------
             WindowEvent::CloseRequested => {
-                println!("Closing terminal...");
+                println!("Closing Vector...");
 
                 event_loop.exit();
             }
@@ -497,7 +497,7 @@ impl ApplicationHandler for TerminalApp {
 // =============================================================
 
 fn main() -> Result<()> {
-    println!("Starting terminal...");
+    println!("Starting Vector...");
 
     let event_loop = EventLoop::new()?;
 
