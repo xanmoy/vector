@@ -18,14 +18,44 @@ static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
         g_free(message);
     }
 }
+static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y, gpointer data) {
+    (void)n;
+    GtkWidget *term = GTK_WIDGET(data);
+    GtkWidget *popover = gtk_widget_get_first_child(term);
+    (void)popover;
+    GMenu *menu = g_menu_new();
+    g_menu_append(menu, "Copy", "win.copy");
+    g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "New Tab", "win.new-tab");
+    GtkWidget *popup = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    g_object_unref(menu);
+    gtk_widget_set_parent(popup, term);
+    GdkRectangle rect = {(int)x, (int)y, 1, 1};
+    gtk_popover_set_pointing_to(GTK_POPOVER(popup), &rect);
+    g_signal_connect_swapped(popup, "closed", G_CALLBACK(gtk_widget_unparent), popup);
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    gtk_popover_popup(GTK_POPOVER(popup));
+}
+static void title_changed(VteTerminal *term, AdwTabView *view) {
+    AdwTabPage *page = adw_tab_view_get_page(view, GTK_WIDGET(term));
+    const gchar *title = vte_terminal_get_window_title(term);
+    if (page) adw_tab_page_set_title(page, title && *title ? title : "Terminal");
+}
 static void new_tab(AdwTabView *view) {
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
     vte_terminal_set_scrollback_lines(term, 10000);
+    gtk_widget_add_css_class(GTK_WIDGET(term), "vector-terminal");
+    GtkGesture *click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 3);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+    g_signal_connect(click, "pressed", G_CALLBACK(context_menu), term);
+    gtk_widget_add_controller(GTK_WIDGET(term), GTK_EVENT_CONTROLLER(click));
     vte_terminal_set_mouse_autohide(term, TRUE);
     vte_terminal_set_font_scale(term, 1.0);
     AdwTabPage *page = adw_tab_view_append(view, GTK_WIDGET(term));
     adw_tab_page_set_title(page, "Terminal");
     adw_tab_view_set_selected_page(view, page);
+    g_signal_connect(term, "window-title-changed", G_CALLBACK(title_changed), view);
     g_signal_connect(term, "child-exited", G_CALLBACK(exited), view);
     const gchar *shell = g_getenv("SHELL");
     gchar *argv[] = {(gchar *)(shell && *shell ? shell : "/bin/sh"), NULL};
@@ -60,12 +90,17 @@ static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, co
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
     GtkWidget *win = adw_application_window_new(app);
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css, ".vector-terminal { padding: 8px; }");
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(win), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(css);
     gtk_window_set_title(GTK_WINDOW(win), "Vector");
     gtk_window_set_default_size(GTK_WINDOW(win), 1000, 650);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *header = adw_header_bar_new();
     GtkWidget *view = GTK_WIDGET(adw_tab_view_new());
     GtkWidget *bar = GTK_WIDGET(adw_tab_bar_new());
+    adw_tab_bar_set_autohide(ADW_TAB_BAR(bar), FALSE);
     adw_tab_bar_set_view(ADW_TAB_BAR(bar), ADW_TAB_VIEW(view));
     GtkWidget *button = gtk_button_new_from_icon_name("tab-new-symbolic");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
