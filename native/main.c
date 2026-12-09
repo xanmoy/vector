@@ -1,0 +1,105 @@
+#include <adwaita.h>
+#include <vte/vte.h>
+
+static VteTerminal *active(AdwTabView *view) {
+    AdwTabPage *page = adw_tab_view_get_selected_page(view);
+    return page ? VTE_TERMINAL(adw_tab_page_get_child(page)) : NULL;
+}
+static void exited(VteTerminal *term, gint status, AdwTabView *view) {
+    (void)status;
+    AdwTabPage *page = adw_tab_view_get_page(view, GTK_WIDGET(term));
+    if (page) adw_tab_view_close_page(view, page);
+}
+static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
+    (void)pid; (void)data;
+    if (error) {
+        gchar *message = g_strdup_printf("Shell startup failed: %s\r\n", error->message);
+        vte_terminal_feed(term, message, -1);
+        g_free(message);
+    }
+}
+static void new_tab(AdwTabView *view) {
+    VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
+    vte_terminal_set_scrollback_lines(term, 10000);
+    vte_terminal_set_mouse_autohide(term, TRUE);
+    vte_terminal_set_font_scale(term, 1.0);
+    AdwTabPage *page = adw_tab_view_append(view, GTK_WIDGET(term));
+    adw_tab_page_set_title(page, "Terminal");
+    adw_tab_view_set_selected_page(view, page);
+    g_signal_connect(term, "child-exited", G_CALLBACK(exited), view);
+    const gchar *shell = g_getenv("SHELL");
+    gchar *argv[] = {(gchar *)(shell && *shell ? shell : "/bin/sh"), NULL};
+    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, g_get_home_dir(), argv,
+        NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, -1, NULL, spawned, NULL);
+    gtk_widget_grab_focus(GTK_WIDGET(term));
+}
+static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
+    (void)parameter;
+    AdwTabView *view = ADW_TAB_VIEW(data);
+    const gchar *name = g_action_get_name(G_ACTION(a));
+    VteTerminal *term = active(view);
+    if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
+    if (!term) return;
+    if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+    else if (g_str_equal(name, "paste")) vte_terminal_paste_clipboard(term);
+    else if (g_str_equal(name, "close-tab")) adw_tab_view_close_page(view, adw_tab_view_get_selected_page(view));
+    else if (g_str_equal(name, "zoom-in")) vte_terminal_set_font_scale(term, MIN(3.0, vte_terminal_get_font_scale(term)+0.1));
+    else if (g_str_equal(name, "zoom-out")) vte_terminal_set_font_scale(term, MAX(0.5, vte_terminal_get_font_scale(term)-0.1));
+    else if (g_str_equal(name, "zoom-reset")) vte_terminal_set_font_scale(term, 1.0);
+}
+static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, const gchar *name, const gchar *shortcut) {
+    GSimpleAction *a = g_simple_action_new(name, NULL);
+    g_signal_connect(a, "activate", G_CALLBACK(action), view);
+    g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(a));
+    g_object_unref(a);
+    gchar *full = g_strdup_printf("win.%s", name);
+    const gchar *accels[] = {shortcut, NULL};
+    gtk_application_set_accels_for_action(app, full, accels);
+    g_free(full);
+}
+static void activate(GtkApplication *app, gpointer data) {
+    (void)data;
+    GtkWidget *win = adw_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(win), "Vector");
+    gtk_window_set_default_size(GTK_WINDOW(win), 1000, 650);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *header = adw_header_bar_new();
+    GtkWidget *view = adw_tab_view_new();
+    GtkWidget *bar = adw_tab_bar_new();
+    adw_tab_bar_set_view(ADW_TAB_BAR(bar), ADW_TAB_VIEW(view));
+    GtkWidget *button = gtk_button_new_from_icon_name("tab-new-symbolic");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
+    gtk_widget_set_tooltip_text(button, "New tab");
+    adw_header_bar_pack_start(ADW_HEADER_BAR(header), button);
+    GMenu *menu = g_menu_new();
+    g_menu_append(menu, "New Tab", "win.new-tab");
+    g_menu_append(menu, "Copy", "win.copy");
+    g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "Close Tab", "win.close-tab");
+    GtkWidget *menu_button = gtk_menu_button_new();
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
+    g_object_unref(menu);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(header), menu_button);
+    gtk_box_append(GTK_BOX(box), header);
+    gtk_box_append(GTK_BOX(box), bar);
+    gtk_widget_set_vexpand(view, TRUE);
+    gtk_box_append(GTK_BOX(box), view);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), box);
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-tab", "<Ctrl><Shift>t");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "close-tab", "<Ctrl><Shift>w");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "copy", "<Ctrl><Shift>c");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "paste", "<Ctrl><Shift>v");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-in", "<Ctrl>plus");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-out", "<Ctrl>minus");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-reset", "<Ctrl>0");
+    new_tab(ADW_TAB_VIEW(view));
+    gtk_window_present(GTK_WINDOW(win));
+}
+int main(int argc, char **argv) {
+    AdwApplication *app = adw_application_new("dev.xanmoy.Vector", G_APPLICATION_DEFAULT_FLAGS);
+    g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
+    int status = g_application_run(G_APPLICATION(app), argc, argv);
+    g_object_unref(app);
+    return status;
+}
