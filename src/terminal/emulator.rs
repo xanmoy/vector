@@ -10,6 +10,7 @@ pub struct Terminal {
     pub screen: Screen,
     pub cursor: Cursor,
     pub style: super::cell::Cell,
+    pub scrollback: std::collections::VecDeque<Vec<super::cell::Cell>>,
 }
 
 impl Terminal {
@@ -24,6 +25,7 @@ impl Terminal {
             ),
             cursor: Cursor::new(),
             style: Default::default(),
+            scrollback: std::collections::VecDeque::new(),
         }
     }
 
@@ -89,6 +91,10 @@ impl Terminal {
             self.cursor.row += 1;
         } else {
             let columns = self.screen.columns;
+            if self.scrollback.len() >= 10_000 {
+                self.scrollback.pop_front();
+            }
+            self.scrollback.push_back(self.screen.cells[..columns].to_vec());
             self.screen.cells.copy_within(columns.., 0);
             let last_row = (self.screen.rows - 1) * columns;
             self.screen.cells[last_row..].fill(Default::default());
@@ -115,6 +121,7 @@ impl Terminal {
         self.screen.clear();
         self.cursor.home();
         self.style = Default::default();
+        self.scrollback.clear();
     }
 }
 
@@ -143,6 +150,8 @@ mod tests {
         }
         let text: String = terminal.screen.cells.iter().map(|cell| cell.character).collect();
         assert_eq!(text, "cde ");
+        assert_eq!(terminal.scrollback.len(), 1);
+        assert_eq!(terminal.scrollback[0][0].character, 'a');
         assert_eq!(terminal.cursor.row, 1);
         assert_eq!(terminal.cursor.column, 1);
     }
