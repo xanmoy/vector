@@ -59,6 +59,33 @@ static void title_changed(VteTerminal *term, AdwTabView *view) {
     const gchar *title = vte_terminal_get_window_title(term);
     if (page) adw_tab_page_set_title(page, title && *title ? title : "Terminal");
 }
+static GKeyFile *load_preferences(void) {
+    GKeyFile *key = g_key_file_new();
+    gchar *path = g_build_filename(g_get_user_config_dir(), "vector", "preferences.ini", NULL);
+    g_key_file_load_from_file(key, path, G_KEY_FILE_NONE, NULL);
+    g_free(path);
+    return key;
+}
+static void apply_preferences(VteTerminal *term) {
+    GKeyFile *key = load_preferences();
+    gchar *font = g_key_file_get_string(key, "terminal", "font", NULL);
+    PangoFontDescription *desc = pango_font_description_from_string(font && *font ? font : "Monospace 12");
+    vte_terminal_set_font(term, desc);
+    pango_font_description_free(desc);
+    g_free(font);
+    GError *error = NULL;
+    gint lines = g_key_file_get_integer(key, "terminal", "scrollback", &error);
+    vte_terminal_set_scrollback_lines(term, error ? 50000 : CLAMP(lines, 100, 200000));
+    g_clear_error(&error);
+    gchar *theme = g_key_file_get_string(key, "terminal", "theme", NULL);
+    gboolean light = g_strcmp0(theme, "light") == 0;
+    GdkRGBA fg, bg;
+    gdk_rgba_parse(&fg, light ? "#242424" : "#e6e6e6");
+    gdk_rgba_parse(&bg, light ? "#fafafa" : "#1c1c1e");
+    vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
+    g_free(theme);
+    g_key_file_unref(key);
+}
 static void new_tab(AdwTabView *view) {
     VteTerminal *previous = active(view);
     gchar *directory = NULL;
@@ -74,7 +101,6 @@ static void new_tab(AdwTabView *view) {
         }
     }
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
-    vte_terminal_set_scrollback_lines(term, 50000);
     gtk_widget_add_css_class(GTK_WIDGET(term), "vector-terminal");
     GtkGesture *click = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 3);
@@ -86,13 +112,7 @@ static void new_tab(AdwTabView *view) {
     vte_terminal_set_scroll_on_keystroke(term, TRUE);
     vte_terminal_set_allow_hyperlink(term, TRUE);
     vte_terminal_set_font_scale(term, 1.0);
-    GdkRGBA fg, bg;
-    gdk_rgba_parse(&fg, "#e6e6e6");
-    gdk_rgba_parse(&bg, "#1c1c1e");
-    vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
-    PangoFontDescription *font = pango_font_description_from_string("Monospace 12");
-    vte_terminal_set_font(term, font);
-    pango_font_description_free(font);
+    apply_preferences(term);
     GtkWidget *session = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(GTK_WIDGET(term), TRUE);
     gtk_widget_set_vexpand(GTK_WIDGET(term), TRUE);
