@@ -1,0 +1,25 @@
+name: Linux CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev libx11-dev libxcb1-dev libx11-xcb-dev
+      - name: Rust toolchain
+        run: rustup update stable
+      - name: Compile
+        run: cargo +stable check --locked --all-targets
+      - name: Tests
+        run: cargo +stable test --locked
+      - name: Release build
+        run: cargo +stable build --locked --release
