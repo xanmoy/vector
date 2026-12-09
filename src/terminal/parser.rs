@@ -107,6 +107,17 @@ impl Perform for TerminalPerformer<'_> {
         _ignore: bool,
         action: char,
     ) {
+        if !_ignore && _intermediates == b"?" && matches!(action, 'h' | 'l') {
+            let enabled = action == 'h';
+            for param in params.iter() {
+                match param.first().copied() {
+                    Some(25) => self.terminal.cursor_visible = enabled,
+                    Some(47 | 1047 | 1049) => self.terminal.set_alternate_screen(enabled),
+                    _ => {}
+                }
+            }
+            return;
+        }
         if _ignore || !_intermediates.is_empty() {
             return;
         }
@@ -548,5 +559,22 @@ mod sgr_tests {
         assert!(a.bold);
         assert_eq!((a.foreground.r,a.foreground.g,a.foreground.b),(12,34,56));
         assert!(!terminal.screen.get(1,0).unwrap().bold);
+    }
+}
+
+
+#[cfg(test)]
+mod alternate_tests {
+    use super::*;
+    #[test]
+    fn alternate_screen_restores_primary_content() {
+        let mut terminal = Terminal::new(8, 2);
+        let mut parser = TerminalParser::new();
+        parser.process(&mut terminal, b"A\x1b[?1049hB\x1b[?25l");
+        assert_eq!(terminal.screen.get(0,0).unwrap().character, 'B');
+        assert!(!terminal.cursor_visible);
+        parser.process(&mut terminal, b"\x1b[?1049l\x1b[?25h");
+        assert_eq!(terminal.screen.get(0,0).unwrap().character, 'A');
+        assert!(terminal.cursor_visible);
     }
 }
