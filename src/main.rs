@@ -27,6 +27,7 @@ use winit::{
 
 struct TerminalApp {
     window: Option<Arc<Window>>,
+    wake: winit::event_loop::EventLoopProxy<()>,
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
     renderer: Option<Renderer>,
@@ -58,8 +59,9 @@ struct Renderer {
 }
 
 impl TerminalApp {
-    fn new() -> Self {
+    fn new(wake: winit::event_loop::EventLoopProxy<()>) -> Self {
         Self {
+            wake,
             window: None,
             modifiers: ModifiersState::empty(),
             clipboard: arboard::Clipboard::new().ok(),
@@ -488,7 +490,7 @@ impl ApplicationHandler for TerminalApp {
 
         println!("Starting PTY...");
 
-        let (pty, rx) = match Pty::spawn() {
+        let (pty, rx) = match Pty::spawn(self.wake.clone()) {
             Ok(result) => result,
 
             Err(error) => {
@@ -549,9 +551,14 @@ impl ApplicationHandler for TerminalApp {
             event_loop.exit();
             return;
         }
-        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
-            std::time::Instant::now() + std::time::Duration::from_millis(16),
-        ));
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+        if self.process_pty_output() {
+            if let Some(window) = &self.window { window.request_redraw(); }
+        }
+        if self.shell_closed { event_loop.exit(); }
     }
 
     fn window_event(
@@ -617,9 +624,9 @@ impl ApplicationHandler for TerminalApp {
 fn main() -> Result<()> {
     println!("Starting Vector...");
 
-    let event_loop = EventLoop::new()?;
+    let event_loop = EventLoop::<()>::with_user_event().build()?;
 
-    let mut app = TerminalApp::new();
+    let mut app = TerminalApp::new(event_loop.create_proxy());
 
     event_loop.run_app(&mut app)?;
 
