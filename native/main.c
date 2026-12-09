@@ -51,8 +51,14 @@ static void title_changed(VteTerminal *term, AdwTabView *view) {
     if (page) adw_tab_page_set_title(page, title && *title ? title : "Terminal");
 }
 static void new_tab(AdwTabView *view) {
+    VteTerminal *previous = active(view);
+    gchar *directory = NULL;
+    if (previous) {
+        const gchar *uri = vte_terminal_get_current_directory_uri(previous);
+        if (uri) directory = g_filename_from_uri(uri, NULL, NULL);
+    }
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
-    vte_terminal_set_scrollback_lines(term, 10000);
+    vte_terminal_set_scrollback_lines(term, 50000);
     gtk_widget_add_css_class(GTK_WIDGET(term), "vector-terminal");
     GtkGesture *click = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 3);
@@ -60,6 +66,9 @@ static void new_tab(AdwTabView *view) {
     g_signal_connect(click, "pressed", G_CALLBACK(context_menu), term);
     gtk_widget_add_controller(GTK_WIDGET(term), GTK_EVENT_CONTROLLER(click));
     vte_terminal_set_mouse_autohide(term, TRUE);
+    vte_terminal_set_scroll_on_output(term, FALSE);
+    vte_terminal_set_scroll_on_keystroke(term, TRUE);
+    vte_terminal_set_allow_hyperlink(term, TRUE);
     vte_terminal_set_font_scale(term, 1.0);
     GdkRGBA fg, bg;
     gdk_rgba_parse(&fg, "#e6e6e6");
@@ -75,8 +84,9 @@ static void new_tab(AdwTabView *view) {
     g_signal_connect(term, "child-exited", G_CALLBACK(exited), view);
     const gchar *shell = g_getenv("SHELL");
     gchar *argv[] = {(gchar *)(shell && *shell ? shell : "/bin/sh"), NULL};
-    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, g_get_home_dir(), argv,
+    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, directory ? directory : g_get_home_dir(), argv,
         NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, -1, NULL, spawned, NULL);
+    g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
 }
 static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
