@@ -100,9 +100,10 @@ static void activate(GtkApplication *app, gpointer data) {
     GtkWidget *header = adw_header_bar_new();
     GtkWidget *view = GTK_WIDGET(adw_tab_view_new());
     GtkWidget *bar = GTK_WIDGET(adw_tab_bar_new());
-    adw_tab_bar_set_autohide(ADW_TAB_BAR(bar), FALSE);
+    adw_tab_bar_set_autohide(ADW_TAB_BAR(bar), TRUE);
     adw_tab_bar_set_view(ADW_TAB_BAR(bar), ADW_TAB_VIEW(view));
-    GtkWidget *button = gtk_button_new_from_icon_name("tab-new-symbolic");
+    adw_tab_bar_set_expand_tabs(ADW_TAB_BAR(bar), FALSE);
+    GtkWidget *button = gtk_button_new_from_icon_name("list-add-symbolic");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
     gtk_widget_set_tooltip_text(button, "New tab");
     adw_header_bar_pack_start(ADW_HEADER_BAR(header), button);
