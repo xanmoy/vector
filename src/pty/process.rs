@@ -18,7 +18,7 @@ pub struct Pty {
 }
 
 impl Pty {
-    pub fn spawn() -> Result<(Self, Receiver<Vec<u8>>)> {
+    pub fn spawn(wake: winit::event_loop::EventLoopProxy<()>) -> Result<(Self, Receiver<Vec<u8>>)> {
         let pty_system = native_pty_system();
 
         let pair = pty_system
@@ -57,7 +57,8 @@ impl Pty {
         let (tx, rx): (SyncSender<Vec<u8>>, Receiver<Vec<u8>>) = mpsc::sync_channel(128);
 
         thread::spawn(move || {
-            Self::read_loop(reader, tx);
+            Self::read_loop(reader, tx, &wake);
+            let _ = wake.send_event(());
         });
 
         let pty = Self {
@@ -69,7 +70,7 @@ impl Pty {
         Ok((pty, rx))
     }
 
-    fn read_loop(mut reader: Box<dyn Read + Send>, tx: SyncSender<Vec<u8>>) {
+    fn read_loop(mut reader: Box<dyn Read + Send>, tx: SyncSender<Vec<u8>>, wake: &winit::event_loop::EventLoopProxy<()>) {
         let mut buffer = [0u8; 8192];
 
         loop {
@@ -80,6 +81,7 @@ impl Pty {
                     if tx.send(buffer[..n].to_vec()).is_err() {
                         break;
                     }
+                    if wake.send_event(()).is_err() { break; }
                 }
 
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
