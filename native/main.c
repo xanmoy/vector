@@ -89,12 +89,40 @@ static void new_tab(AdwTabView *view) {
     g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
 }
+static void search_changed(GtkSearchEntry *entry, AdwTabView *view) {
+    VteTerminal *term = active(view);
+    if (!term) return;
+    const gchar *query = gtk_editable_get_text(GTK_EDITABLE(entry));
+    if (!*query) { vte_terminal_search_set_regex(term, NULL, 0); return; }
+    gchar *pattern = g_regex_escape_string(query, -1);
+    GError *error = NULL;
+    VteRegex *regex = vte_regex_new_for_search(pattern, -1, 0x00000400u, &error);
+    g_free(pattern);
+    if (regex) {
+        vte_terminal_search_set_regex(term, regex, 0);
+        vte_regex_unref(regex);
+        vte_terminal_search_set_wrap_around(term, TRUE);
+        vte_terminal_search_find_previous(term);
+    }
+    g_clear_error(&error);
+}
+static void search_step(GtkButton *button, AdwTabView *view) {
+    VteTerminal *term = active(view);
+    if (!term) return;
+    if (g_object_get_data(G_OBJECT(button), "next")) vte_terminal_search_find_next(term);
+    else vte_terminal_search_find_previous(term);
+}
 static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     (void)parameter;
     AdwTabView *view = ADW_TAB_VIEW(data);
     const gchar *name = g_action_get_name(G_ACTION(a));
     VteTerminal *term = active(view);
     if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
+    if (g_str_equal(name, "find")) {
+        GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
+        gtk_search_bar_set_search_mode(bar, TRUE);
+        return;
+    }
     if (!term) return;
     if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
     else if (g_str_equal(name, "reset")) vte_terminal_reset(term, TRUE, FALSE);
@@ -144,6 +172,7 @@ static void activate(GtkApplication *app, gpointer data) {
     g_menu_append(menu, "New Tab", "win.new-tab");
     g_menu_append(menu, "Copy", "win.copy");
     g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "Find", "win.find");
     g_menu_append(menu, "Zoom In", "win.zoom-in");
     g_menu_append(menu, "Zoom Out", "win.zoom-out");
     g_menu_append(menu, "Reset Zoom", "win.zoom-reset");
@@ -156,6 +185,26 @@ static void activate(GtkApplication *app, gpointer data) {
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), menu_button);
     gtk_box_append(GTK_BOX(box), header);
     gtk_box_append(GTK_BOX(box), bar);
+    GtkWidget *search = gtk_search_bar_new();
+    GtkWidget *search_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *entry = gtk_search_entry_new();
+    gtk_widget_set_hexpand(entry, TRUE);
+    GtkWidget *prev = gtk_button_new_from_icon_name("go-up-symbolic");
+    GtkWidget *next = gtk_button_new_from_icon_name("go-down-symbolic");
+    gtk_widget_set_tooltip_text(prev, "Previous match");
+    gtk_widget_set_tooltip_text(next, "Next match");
+    g_object_set_data(G_OBJECT(next), "next", GINT_TO_POINTER(1));
+    gtk_box_append(GTK_BOX(search_box), entry);
+    gtk_box_append(GTK_BOX(search_box), prev);
+    gtk_box_append(GTK_BOX(search_box), next);
+    gtk_search_bar_set_child(GTK_SEARCH_BAR(search), search_box);
+    gtk_search_bar_connect_entry(GTK_SEARCH_BAR(search), GTK_EDITABLE(entry));
+    gtk_search_bar_set_show_close_button(GTK_SEARCH_BAR(search), TRUE);
+    g_object_set_data(G_OBJECT(view), "search-bar", search);
+    g_signal_connect(entry, "search-changed", G_CALLBACK(search_changed), view);
+    g_signal_connect(prev, "clicked", G_CALLBACK(search_step), view);
+    g_signal_connect(next, "clicked", G_CALLBACK(search_step), view);
+    gtk_box_append(GTK_BOX(box), search);
     gtk_widget_set_vexpand(view, TRUE);
     gtk_box_append(GTK_BOX(box), view);
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), box);
@@ -166,6 +215,7 @@ static void activate(GtkApplication *app, gpointer data) {
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-in", "<Ctrl>plus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-out", "<Ctrl>minus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-reset", "<Ctrl>0");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "find", "<Ctrl><Shift>f");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "reset", "<Ctrl><Shift>r");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "select-all", "<Ctrl><Shift>a");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "next-tab", "<Ctrl>Page_Down");
