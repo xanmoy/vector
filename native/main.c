@@ -89,6 +89,9 @@ static void apply_preferences_from_key(VteTerminal *term, GKeyFile *key) {
     gdk_rgba_parse(&bg, light ? "#fafafa" : "#1c1c1e");
     vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
     g_free(theme);
+    gchar *cursor = g_key_file_get_string(key, "terminal", "cursor", NULL);
+    vte_terminal_set_cursor_shape(term, g_strcmp0(cursor, "ibeam") == 0 ? VTE_CURSOR_SHAPE_IBEAM : g_strcmp0(cursor, "underline") == 0 ? VTE_CURSOR_SHAPE_UNDERLINE : VTE_CURSOR_SHAPE_BLOCK);
+    g_free(cursor);
 }
 static void apply_preferences(VteTerminal *term) {
     GKeyFile *key = load_preferences();
@@ -100,6 +103,7 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     GtkFontButton *font = g_object_get_data(G_OBJECT(dialog), "font");
     GtkDropDown *theme = g_object_get_data(G_OBJECT(dialog), "theme");
     GtkSpinButton *lines = g_object_get_data(G_OBJECT(dialog), "lines");
+    GtkDropDown *cursor = g_object_get_data(G_OBJECT(dialog), "cursor");
     GtkLabel *status = g_object_get_data(G_OBJECT(dialog), "status");
     GKeyFile *key = load_preferences();
     gchar *name = gtk_font_chooser_get_font(GTK_FONT_CHOOSER(font));
@@ -107,6 +111,8 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     g_free(name);
     g_key_file_set_string(key, "terminal", "theme", gtk_drop_down_get_selected(theme) == 1 ? "light" : "dark");
     g_key_file_set_integer(key, "terminal", "scrollback", gtk_spin_button_get_value_as_int(lines));
+    guint shape = gtk_drop_down_get_selected(cursor);
+    g_key_file_set_string(key, "terminal", "cursor", shape == 1 ? "ibeam" : shape == 2 ? "underline" : "block");
     gchar *dir = g_build_filename(g_get_user_config_dir(), "vector", NULL);
     gchar *path = g_build_filename(dir, "preferences.ini", NULL);
     GError *error = NULL;
@@ -155,13 +161,18 @@ static void preferences(AdwTabView *view) {
     GtkWidget *lines = gtk_spin_button_new_with_range(100, 200000, 100);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(lines), error ? 50000 : CLAMP(count, 100, 200000));
     g_clear_error(&error);
+    const gchar *shapes[] = {"Block", "I-beam", "Underline", NULL};
+    GtkWidget *cursor = gtk_drop_down_new_from_strings(shapes);
+    gchar *shape = g_key_file_get_string(key, "terminal", "cursor", NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cursor), g_strcmp0(shape, "ibeam") == 0 ? 1 : g_strcmp0(shape, "underline") == 0 ? 2 : 0);
+    g_free(shape);
     g_key_file_unref(key);
     GtkWidget *status = gtk_label_new("Saving applies changes to this window and future sessions.");
     gtk_label_set_wrap(GTK_LABEL(status), TRUE);
     GtkWidget *save = gtk_button_new_with_label("Save Preferences");
     gtk_widget_add_css_class(save, "suggested-action");
-    GtkWidget *controls[] = {font, theme, lines};
-    const gchar *labels[] = {"Terminal font", "Terminal theme", "Scrollback lines"};
+    GtkWidget *controls[] = {font, theme, lines, cursor};
+    const gchar *labels[] = {"Terminal font", "Terminal theme", "Scrollback lines", "Cursor shape"};
     for (guint i = 0; i < G_N_ELEMENTS(controls); i++) {
         GtkWidget *label = gtk_label_new(labels[i]);
         gtk_label_set_xalign(GTK_LABEL(label), 0);
@@ -175,6 +186,7 @@ static void preferences(AdwTabView *view) {
     g_object_set_data(G_OBJECT(dialog), "font", font);
     g_object_set_data(G_OBJECT(dialog), "theme", theme);
     g_object_set_data(G_OBJECT(dialog), "lines", lines);
+    g_object_set_data(G_OBJECT(dialog), "cursor", cursor);
     g_object_set_data(G_OBJECT(dialog), "status", status);
     g_signal_connect(save, "clicked", G_CALLBACK(save_preferences), dialog);
     gtk_window_set_child(GTK_WINDOW(dialog), box);
