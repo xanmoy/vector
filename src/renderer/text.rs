@@ -15,6 +15,9 @@ pub struct TextRenderer {
     pub font_system: FontSystem,
     pub swash_cache: SwashCache,
     pub buffer: Buffer,
+    cells: Vec<crate::terminal::cell::Cell>,
+    columns: usize,
+    cursor: (usize, usize),
 }
 
 impl TextRenderer {
@@ -41,6 +44,9 @@ impl TextRenderer {
             font_system,
             swash_cache: SwashCache::new(),
             buffer,
+            cells: Vec::new(),
+            columns: 0,
+            cursor: (0, 0),
         }
     }
 
@@ -48,6 +54,9 @@ impl TextRenderer {
         &mut self,
         terminal: &Terminal,
     ) {
+        self.cells.clone_from(&terminal.screen.cells);
+        self.columns = terminal.screen.columns;
+        self.cursor = (terminal.cursor.column.min(self.columns.saturating_sub(1)), terminal.cursor.row);
         let mut text = String::new();
 
         for row in 0..terminal.screen.rows {
@@ -102,6 +111,21 @@ impl TextRenderer {
             pixel[3] = 255;
         }
 
+        // Paint cell backgrounds using the provisional 10x20 pixel grid.
+        if self.columns > 0 {
+            for (index, cell) in self.cells.iter().enumerate() {
+                let color = if cell.inverse { cell.foreground } else { cell.background };
+                let x = (index % self.columns) * 10;
+                let y = (index / self.columns) * 20;
+                for py in y..(y + 20).min(height as usize) {
+                    for px in x..(x + 10).min(width as usize) {
+                        let offset = (py * width as usize + px) * 4;
+                        pixels[offset..offset + 4].copy_from_slice(&[color.r, color.g, color.b, 255]);
+                    }
+                }
+            }
+        }
+
         // Terminal text color.
         let text_color =
             Color::rgb(
@@ -110,6 +134,8 @@ impl TextRenderer {
                 235,
             );
 
+        let cells = &self.cells;
+        let columns = self.columns;
         self.buffer.draw(
             &mut self.font_system,
             &mut self.swash_cache,
@@ -142,9 +168,13 @@ impl TextRenderer {
                             ) as usize
                                 * 4;
 
+                        let foreground = if columns > 0 && (px as usize / 10) < columns {
+                            cells.get((py as usize / 20) * columns + px as usize / 10).map(|cell| if cell.inverse { cell.background } else { cell.foreground })
+                        } else { None };
+                        let rgb = foreground.map(|c| [c.r,c.g,c.b]).unwrap_or([rgba[0],rgba[1],rgba[2]]);
                         let alpha = u32::from(rgba[3]);
                         for channel in 0..3 {
-                            pixels[index + channel] = ((u32::from(rgba[channel]) * alpha
+                            pixels[index + channel] = ((u32::from(rgb[channel]) * alpha
                                 + u32::from(pixels[index + channel]) * (255 - alpha)
                                 + 127) / 255) as u8;
                         }
@@ -154,6 +184,14 @@ impl TextRenderer {
             },
         );
 
+        // Underline cursor, kept separate from the terminal cell contents.
+        let (column, row) = self.cursor;
+        for y in (row * 20 + 18)..(row * 20 + 20).min(height as usize) {
+            for x in (column * 10)..(column * 10 + 10).min(width as usize) {
+                let offset = (y * width as usize + x) * 4;
+                pixels[offset..offset + 4].copy_from_slice(&[230,230,230,255]);
+            }
+        }
         pixels
     }
 }
