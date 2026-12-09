@@ -11,7 +11,9 @@ static VteTerminal *active(AdwTabView *view) {
 }
 static void exited(VteTerminal *term, gint status, AdwTabView *view) {
     (void)status;
-    AdwTabPage *page = adw_tab_view_get_page(view, gtk_widget_get_parent(GTK_WIDGET(term)));
+    GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
+    if (!session || !gtk_widget_is_ancestor(session, GTK_WIDGET(view))) return;
+    AdwTabPage *page = adw_tab_view_get_page(view, session);
     if (page) adw_tab_view_close_page(view, page);
 }
 static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
@@ -55,7 +57,9 @@ static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y,
     gtk_popover_popup(GTK_POPOVER(popup));
 }
 static void title_changed(VteTerminal *term, AdwTabView *view) {
-    AdwTabPage *page = adw_tab_view_get_page(view, gtk_widget_get_parent(GTK_WIDGET(term)));
+    GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
+    if (!session || !gtk_widget_is_ancestor(session, GTK_WIDGET(view))) return;
+    AdwTabPage *page = adw_tab_view_get_page(view, session);
     const gchar *title = vte_terminal_get_window_title(term);
     if (page) adw_tab_page_set_title(page, title && *title ? title : "Terminal");
 }
@@ -201,10 +205,12 @@ static void new_tab(AdwTabView *view) {
     AdwTabPage *page = adw_tab_view_append(view, session);
     adw_tab_page_set_title(page, "Terminal");
     adw_tab_view_set_selected_page(view, page);
-    g_signal_connect(term, "window-title-changed", G_CALLBACK(title_changed), view);
-    g_signal_connect(term, "child-exited", G_CALLBACK(exited), view);
+    g_signal_connect_object(term, "window-title-changed", G_CALLBACK(title_changed), view, 0);
+    g_signal_connect_object(term, "child-exited", G_CALLBACK(exited), view, 0);
     const gchar *shell = g_getenv("SHELL");
-    gchar *argv[] = {(gchar *)(shell && *shell ? shell : "/bin/sh"), NULL};
+    if (!shell || !g_path_is_absolute(shell) || !g_file_test(shell, G_FILE_TEST_IS_EXECUTABLE) || !g_file_test(shell, G_FILE_TEST_IS_REGULAR))
+        shell = "/bin/sh";
+    gchar *argv[] = {(gchar *)shell, NULL};
     vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, directory ? directory : g_get_home_dir(), argv,
         NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, -1, NULL, spawned, NULL);
     g_free(directory);
