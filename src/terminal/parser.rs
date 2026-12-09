@@ -415,7 +415,7 @@ impl Perform for TerminalPerformer<'_> {
             // 40-47 background
             // 90-97 bright foreground
             // etc.
-            'm' => {}
+            'm' => apply_sgr(&mut self.terminal.style, &values),
 
             _ => {}
         }
@@ -472,5 +472,81 @@ mod tests {
         assert_eq!(terminal.cursor.column, 1);
         assert_eq!(terminal.screen.get(1, 0).unwrap().character, ' ');
         assert_eq!(terminal.screen.get(3, 0).unwrap().character, 'd');
+    }
+}
+
+
+fn palette(index: u16) -> super::cell::Color {
+    use super::cell::Color;
+    const BASE: [(u8,u8,u8);16] = [
+        (0,0,0),(205,49,49),(13,188,121),(229,229,16),
+        (36,114,200),(188,63,188),(17,168,205),(229,229,229),
+        (102,102,102),(241,76,76),(35,209,139),(245,245,67),
+        (59,142,234),(214,112,214),(41,184,219),(255,255,255),
+    ];
+    let (r,g,b) = match index {
+        0..=15 => BASE[index as usize],
+        16..=231 => {
+            let n = index - 16;
+            let level = |v: u16| if v == 0 { 0 } else { (55 + 40*v) as u8 };
+            (level(n/36),level((n/6)%6),level(n%6))
+        }
+        232..=255 => { let v = (8 + 10*(index-232)) as u8; (v,v,v) }
+        _ => (0,0,0),
+    };
+    Color { r,g,b }
+}
+
+fn apply_sgr(style: &mut super::cell::Cell, values: &[u16]) {
+    use super::cell::Color;
+    let mut iter = values.iter().copied();
+    if values.is_empty() { *style = Default::default(); }
+    while let Some(code) = iter.next() {
+        match code {
+            0 => *style = Default::default(),
+            1 => style.bold = true,
+            3 => style.italic = true,
+            4 => style.underline = true,
+            7 => style.inverse = true,
+            22 => style.bold = false,
+            23 => style.italic = false,
+            24 => style.underline = false,
+            27 => style.inverse = false,
+            30..=37 => style.foreground = palette(code-30),
+            40..=47 => style.background = palette(code-40),
+            90..=97 => style.foreground = palette(code-90+8),
+            100..=107 => style.background = palette(code-100+8),
+            39 => style.foreground = Color::DEFAULT_FG,
+            49 => style.background = Color::DEFAULT_BG,
+            38 | 48 => {
+                let color = match iter.next() {
+                    Some(5) => iter.next().filter(|v| *v <= 255).map(palette),
+                    Some(2) => match (iter.next(),iter.next(),iter.next()) {
+                        (Some(r),Some(g),Some(b)) if r<=255 && g<=255 && b<=255 => Some(Color {r:r as u8,g:g as u8,b:b as u8}),
+                        _ => None,
+                    },
+                    _ => break,
+                };
+                if let Some(color) = color {
+                    if code == 38 { style.foreground = color; } else { style.background = color; }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod sgr_tests {
+    use super::*;
+    #[test]
+    fn rendition_is_applied_and_reset() {
+        let mut terminal = Terminal::new(8, 2);
+        let mut parser = TerminalParser::new();
+        parser.process(&mut terminal, b"\x1b[1;38;2;12;34;56mA\x1b[0mB");
+        let a = terminal.screen.get(0,0).unwrap();
+        assert!(a.bold);
+        assert_eq!((a.foreground.r,a.foreground.g,a.foreground.b),(12,34,56));
+        assert!(!terminal.screen.get(1,0).unwrap().bold);
     }
 }
