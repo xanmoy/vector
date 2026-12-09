@@ -8,6 +8,20 @@ jobs:
     container: fedora:latest
     steps:
       - uses: actions/checkout@v4
-      - run: dnf install -y gcc meson ninja-build pkgconf-pkg-config gtk4-devel libadwaita-devel vte291-gtk4-devel
+      - run: dnf install -y gcc meson ninja-build pkgconf-pkg-config gtk4-devel libadwaita-devel vte291-gtk4-devel xorg-x11-server-Xvfb xauth dbus-daemon desktop-file-utils
       - run: meson setup build-native native
       - run: meson compile -C build-native
+      - name: Validate staged installation
+        run: |
+          DESTDIR="$PWD/stage" meson install -C build-native
+          test -x stage/usr/local/bin/vector
+          desktop-file-validate stage/usr/local/share/applications/dev.xanmoy.Vector.desktop
+          test -s stage/usr/local/share/icons/hicolor/512x512/apps/dev.xanmoy.Vector.png
+      - name: Exercise native shell startup and exit
+        run: |
+          printf '#!/bin/sh\nprintf "Vector smoke test\\n"\nsleep 1\nexit 0\n' > "$PWD/smoke-shell"
+          chmod +x "$PWD/smoke-shell"
+          export SHELL="$PWD/smoke-shell"
+          export GDK_BACKEND=x11
+          export XDG_CONFIG_HOME="$PWD/smoke-config"
+          timeout 30s xvfb-run -a dbus-run-session -- ./build-native/vector
