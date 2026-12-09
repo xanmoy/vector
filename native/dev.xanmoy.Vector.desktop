@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Vector
+Comment=Native Linux terminal emulator
+Exec=vector
+Icon=dev.xanmoy.Vector
+Terminal=false
+Type=Application
+Categories=System;TerminalEmulator;
+StartupNotify=true
