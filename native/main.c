@@ -87,6 +87,7 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
     if (!term) return;
     if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+    else if (g_str_equal(name, "reset")) vte_terminal_reset(term, TRUE, FALSE);
     else if (g_str_equal(name, "select-all")) vte_terminal_select_all(term);
     else if (g_str_equal(name, "next-tab")) adw_tab_view_select_next_page(view);
     else if (g_str_equal(name, "previous-tab")) adw_tab_view_select_previous_page(view);
@@ -133,6 +134,10 @@ static void activate(GtkApplication *app, gpointer data) {
     g_menu_append(menu, "New Tab", "win.new-tab");
     g_menu_append(menu, "Copy", "win.copy");
     g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "Zoom In", "win.zoom-in");
+    g_menu_append(menu, "Zoom Out", "win.zoom-out");
+    g_menu_append(menu, "Reset Zoom", "win.zoom-reset");
+    g_menu_append(menu, "Reset Terminal", "win.reset");
     g_menu_append(menu, "Close Tab", "win.close-tab");
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -151,6 +156,7 @@ static void activate(GtkApplication *app, gpointer data) {
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-in", "<Ctrl>plus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-out", "<Ctrl>minus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-reset", "<Ctrl>0");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "reset", "<Ctrl><Shift>r");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "select-all", "<Ctrl><Shift>a");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "next-tab", "<Ctrl>Page_Down");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "previous-tab", "<Ctrl>Page_Up");
