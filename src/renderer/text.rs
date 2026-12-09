@@ -3,6 +3,7 @@ use cosmic_text::{
     Buffer,
     Color,
     FontSystem,
+    Family,
     Metrics,
     Shaping,
     SwashCache,
@@ -68,7 +69,7 @@ impl TextRenderer {
 
         self.buffer.set_text(
             &text,
-            &Attrs::new(),
+            &Attrs::new().family(Family::Monospace),
             Shaping::Advanced,
             None,
         );
@@ -141,17 +142,13 @@ impl TextRenderer {
                             ) as usize
                                 * 4;
 
-                        pixels[index] =
-                            rgba[0];
-
-                        pixels[index + 1] =
-                            rgba[1];
-
-                        pixels[index + 2] =
-                            rgba[2];
-
-                        pixels[index + 3] =
-                            rgba[3];
+                        let alpha = u32::from(rgba[3]);
+                        for channel in 0..3 {
+                            pixels[index + channel] = ((u32::from(rgba[channel]) * alpha
+                                + u32::from(pixels[index + channel]) * (255 - alpha)
+                                + 127) / 255) as u8;
+                        }
+                        pixels[index + 3] = 255;
                     }
                 }
             },
