@@ -74,8 +74,6 @@ impl TerminalApp {
             return;
         }
 
-        println!("KEY EVENT: {:?}", event.physical_key);
-
         let Some(pty) = &mut self.pty else {
             return;
         };
@@ -146,20 +144,25 @@ impl TerminalApp {
     // PTY → Terminal
     // ---------------------------------------------------------
 
-    fn process_pty_output(&mut self) {
+    fn process_pty_output(&mut self) -> bool {
         let mut chunks = Vec::new();
 
         if let Some(rx) = &self.pty_rx {
-            while let Ok(data) = rx.try_recv() {
-                chunks.push(data);
+            for _ in 0..64 {
+                match rx.try_recv() {
+                    Ok(data) => chunks.push(data),
+                    Err(_) => break,
+                }
             }
         }
 
+        let changed = !chunks.is_empty();
         for data in chunks {
             if let (Some(terminal), Some(parser)) = (&mut self.terminal, &mut self.parser) {
                 parser.process(terminal, &data);
             }
         }
+        changed
     }
 
     // ---------------------------------------------------------
@@ -438,6 +441,17 @@ impl ApplicationHandler for TerminalApp {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.process_pty_output() {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+            std::time::Instant::now() + std::time::Duration::from_millis(16),
+        ));
     }
 
     fn window_event(
