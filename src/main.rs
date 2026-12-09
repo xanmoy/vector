@@ -21,12 +21,14 @@ use winit::{
     dpi::PhysicalSize,
     event::{ElementState, KeyEvent, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::{KeyCode, PhysicalKey},
+    keyboard::{KeyCode, PhysicalKey, ModifiersState},
     window::{Window, WindowId},
 };
 
 struct TerminalApp {
     window: Option<Arc<Window>>,
+    modifiers: ModifiersState,
+    clipboard: Option<arboard::Clipboard>,
     renderer: Option<Renderer>,
 
     // Running shell / process.
@@ -58,6 +60,8 @@ impl TerminalApp {
     fn new() -> Self {
         Self {
             window: None,
+            modifiers: ModifiersState::empty(),
+            clipboard: arboard::Clipboard::new().ok(),
             renderer: None,
             pty: None,
             pty_rx: None,
@@ -99,6 +103,26 @@ impl TerminalApp {
         let Some(pty) = &mut self.pty else {
             return;
         };
+
+        if self.modifiers.control_key() && self.modifiers.shift_key() && event.physical_key == PhysicalKey::Code(KeyCode::KeyV) {
+            if let Some(clipboard) = &mut self.clipboard {
+                if let Ok(text) = clipboard.get_text() {
+                    if !text.contains(['\n', '\r']) {
+                        if let Err(error) = pty.write(text.as_bytes()) { eprintln!("Paste failed: {error}"); }
+                    } else { eprintln!("Multiline paste disabled until confirmation UI is available"); }
+                }
+            }
+            return;
+        }
+        if self.modifiers.control_key() && !self.modifiers.alt_key() && !self.modifiers.shift_key() {
+            if let PhysicalKey::Code(code) = event.physical_key {
+                let keys = [KeyCode::KeyA,KeyCode::KeyB,KeyCode::KeyC,KeyCode::KeyD,KeyCode::KeyE,KeyCode::KeyF,KeyCode::KeyG,KeyCode::KeyH,KeyCode::KeyI,KeyCode::KeyJ,KeyCode::KeyK,KeyCode::KeyL,KeyCode::KeyM,KeyCode::KeyN,KeyCode::KeyO,KeyCode::KeyP,KeyCode::KeyQ,KeyCode::KeyR,KeyCode::KeyS,KeyCode::KeyT,KeyCode::KeyU,KeyCode::KeyV,KeyCode::KeyW,KeyCode::KeyX,KeyCode::KeyY,KeyCode::KeyZ];
+                if let Some(index) = keys.iter().position(|key| *key == code) {
+                    if let Err(error) = pty.write(&[(index + 1) as u8]) { eprintln!("PTY write error: {error}"); }
+                    return;
+                }
+            }
+        }
 
         // Normal text input.
         //
@@ -553,6 +577,9 @@ impl ApplicationHandler for TerminalApp {
             // -------------------------------------------------
             // Keyboard
             // -------------------------------------------------
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.handle_key_event(event);
             }
