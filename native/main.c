@@ -72,8 +72,7 @@ static GKeyFile *load_preferences(void) {
     g_free(path);
     return key;
 }
-static void apply_preferences(VteTerminal *term) {
-    GKeyFile *key = load_preferences();
+static void apply_preferences_from_key(VteTerminal *term, GKeyFile *key) {
     gchar *font = g_key_file_get_string(key, "terminal", "font", NULL);
     PangoFontDescription *desc = pango_font_description_from_string(font && *font ? font : "Monospace 12");
     vte_terminal_set_font(term, desc);
@@ -90,6 +89,10 @@ static void apply_preferences(VteTerminal *term) {
     gdk_rgba_parse(&bg, light ? "#fafafa" : "#1c1c1e");
     vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
     g_free(theme);
+}
+static void apply_preferences(VteTerminal *term) {
+    GKeyFile *key = load_preferences();
+    apply_preferences_from_key(term, key);
     g_key_file_unref(key);
 }
 static void save_preferences(GtkButton *button, GtkWindow *dialog) {
@@ -111,8 +114,15 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
         gtk_label_set_text(status, "Could not create configuration directory.");
     else if (!g_key_file_save_to_file(key, path, &error))
         gtk_label_set_text(status, error->message);
-    else
-        gtk_label_set_text(status, "Saved. Applies to new terminal sessions.");
+    else {
+        AdwTabView *view = g_object_get_data(G_OBJECT(dialog), "tab-view");
+        for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
+            AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
+            VteTerminal *term = g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal");
+            if (term) apply_preferences_from_key(term, key);
+        }
+        gtk_label_set_text(status, "Saved and applied to this window. New sessions use these settings.");
+    }
     g_clear_error(&error);
     g_free(path);
     g_free(dir);
@@ -146,7 +156,7 @@ static void preferences(AdwTabView *view) {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(lines), error ? 50000 : CLAMP(count, 100, 200000));
     g_clear_error(&error);
     g_key_file_unref(key);
-    GtkWidget *status = gtk_label_new("Changes apply to new terminal sessions.");
+    GtkWidget *status = gtk_label_new("Saving applies changes to this window and future sessions.");
     gtk_label_set_wrap(GTK_LABEL(status), TRUE);
     GtkWidget *save = gtk_button_new_with_label("Save Preferences");
     gtk_widget_add_css_class(save, "suggested-action");
@@ -161,6 +171,7 @@ static void preferences(AdwTabView *view) {
     }
     gtk_box_append(GTK_BOX(box), save);
     gtk_box_append(GTK_BOX(box), status);
+    g_object_set_data(G_OBJECT(dialog), "tab-view", view);
     g_object_set_data(G_OBJECT(dialog), "font", font);
     g_object_set_data(G_OBJECT(dialog), "theme", theme);
     g_object_set_data(G_OBJECT(dialog), "lines", lines);
