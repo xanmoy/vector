@@ -1,13 +1,17 @@
 #include <adwaita.h>
 #include <vte/vte.h>
+/* PCRE2_MULTILINE, required by VTE search. */
+#define VECTOR_SEARCH_MULTILINE 0x00000400u
+
+static void search_changed(GtkSearchEntry *entry, AdwTabView *view);
 
 static VteTerminal *active(AdwTabView *view) {
     AdwTabPage *page = adw_tab_view_get_selected_page(view);
-    return page ? VTE_TERMINAL(adw_tab_page_get_child(page)) : NULL;
+    return page ? g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal") : NULL;
 }
 static void exited(VteTerminal *term, gint status, AdwTabView *view) {
     (void)status;
-    AdwTabPage *page = adw_tab_view_get_page(view, GTK_WIDGET(term));
+    AdwTabPage *page = adw_tab_view_get_page(view, gtk_widget_get_parent(GTK_WIDGET(term)));
     if (page) adw_tab_view_close_page(view, page);
 }
 static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
@@ -17,11 +21,16 @@ static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
 static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data) {
     (void)pspec; (void)data;
     VteTerminal *term = active(view);
-    if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
+    GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
+    GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
+    if (bar && entry && gtk_search_bar_get_search_mode(bar)) {
+        search_changed(entry, view);
+        gtk_widget_grab_focus(GTK_WIDGET(entry));
+    } else if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
 }
 static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
     (void)pid; (void)data;
-    if (error) {
+    if (error && term) {
         gchar *message = g_strdup_printf("Shell startup failed: %s\r\n", error->message);
         vte_terminal_feed(term, message, -1);
         g_free(message);
@@ -46,7 +55,7 @@ static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y,
     gtk_popover_popup(GTK_POPOVER(popup));
 }
 static void title_changed(VteTerminal *term, AdwTabView *view) {
-    AdwTabPage *page = adw_tab_view_get_page(view, GTK_WIDGET(term));
+    AdwTabPage *page = adw_tab_view_get_page(view, gtk_widget_get_parent(GTK_WIDGET(term)));
     const gchar *title = vte_terminal_get_window_title(term);
     if (page) adw_tab_page_set_title(page, title && *title ? title : "Terminal");
 }
@@ -55,7 +64,14 @@ static void new_tab(AdwTabView *view) {
     gchar *directory = NULL;
     if (previous) {
         const gchar *uri = vte_terminal_get_current_directory_uri(previous);
-        if (uri) directory = g_filename_from_uri(uri, NULL, NULL);
+        if (uri) {
+            gchar *host = NULL;
+            directory = g_filename_from_uri(uri, &host, NULL);
+            if ((host && *host && !g_str_equal(host, "localhost") && !g_str_equal(host, g_get_host_name())) ||
+                (directory && !g_file_test(directory, G_FILE_TEST_IS_DIR)))
+                g_clear_pointer(&directory, g_free);
+            g_free(host);
+        }
     }
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
     vte_terminal_set_scrollback_lines(term, 50000);
@@ -77,7 +93,15 @@ static void new_tab(AdwTabView *view) {
     PangoFontDescription *font = pango_font_description_from_string("Monospace 12");
     vte_terminal_set_font(term, font);
     pango_font_description_free(font);
-    AdwTabPage *page = adw_tab_view_append(view, GTK_WIDGET(term));
+    GtkWidget *session = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(GTK_WIDGET(term), TRUE);
+    gtk_widget_set_vexpand(GTK_WIDGET(term), TRUE);
+    GtkAdjustment *adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(term));
+    GtkWidget *scrollbar = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, adjustment);
+    gtk_box_append(GTK_BOX(session), GTK_WIDGET(term));
+    gtk_box_append(GTK_BOX(session), scrollbar);
+    g_object_set_data(G_OBJECT(session), "terminal", term);
+    AdwTabPage *page = adw_tab_view_append(view, session);
     adw_tab_page_set_title(page, "Terminal");
     adw_tab_view_set_selected_page(view, page);
     g_signal_connect(term, "window-title-changed", G_CALLBACK(title_changed), view);
@@ -96,7 +120,7 @@ static void search_changed(GtkSearchEntry *entry, AdwTabView *view) {
     if (!*query) { vte_terminal_search_set_regex(term, NULL, 0); return; }
     gchar *pattern = g_regex_escape_string(query, -1);
     GError *error = NULL;
-    VteRegex *regex = vte_regex_new_for_search(pattern, -1, 0x00000400u, &error);
+    VteRegex *regex = vte_regex_new_for_search(pattern, -1, VECTOR_SEARCH_MULTILINE, &error);
     g_free(pattern);
     if (regex) {
         vte_terminal_search_set_regex(term, regex, 0);
@@ -105,6 +129,24 @@ static void search_changed(GtkSearchEntry *entry, AdwTabView *view) {
         vte_terminal_search_find_previous(term);
     }
     g_clear_error(&error);
+}
+static void search_closed(GtkSearchBar *bar, GParamSpec *pspec, AdwTabView *view) {
+    (void)pspec;
+    if (gtk_search_bar_get_search_mode(bar)) return;
+    for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
+        AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
+        VteTerminal *term = g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal");
+        vte_terminal_search_set_regex(term, NULL, 0);
+    }
+    GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
+    gtk_editable_set_text(GTK_EDITABLE(entry), "");
+    VteTerminal *term = active(view);
+    if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
+}
+static void search_activate(GtkSearchEntry *entry, AdwTabView *view) {
+    (void)entry;
+    VteTerminal *term = active(view);
+    if (term) vte_terminal_search_find_next(term);
 }
 static void search_step(GtkButton *button, AdwTabView *view) {
     VteTerminal *term = active(view);
@@ -121,6 +163,7 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     if (g_str_equal(name, "find")) {
         GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
         gtk_search_bar_set_search_mode(bar, TRUE);
+        gtk_widget_grab_focus(g_object_get_data(G_OBJECT(view), "search-entry"));
         return;
     }
     if (!term) return;
@@ -201,6 +244,9 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_search_bar_connect_entry(GTK_SEARCH_BAR(search), GTK_EDITABLE(entry));
     gtk_search_bar_set_show_close_button(GTK_SEARCH_BAR(search), TRUE);
     g_object_set_data(G_OBJECT(view), "search-bar", search);
+    g_object_set_data(G_OBJECT(view), "search-entry", entry);
+    g_signal_connect(search, "notify::search-mode-enabled", G_CALLBACK(search_closed), view);
+    g_signal_connect(entry, "activate", G_CALLBACK(search_activate), view);
     g_signal_connect(entry, "search-changed", G_CALLBACK(search_changed), view);
     g_signal_connect(prev, "clicked", G_CALLBACK(search_step), view);
     g_signal_connect(next, "clicked", G_CALLBACK(search_step), view);
