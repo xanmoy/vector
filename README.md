@@ -28,7 +28,7 @@ The current desktop application uses GTK4, Libadwaita and VTE. The original Rust
 - Compact tabs with automatic single-tab bar hiding.
 - Dynamic session titles and keyboard tab navigation.
 - Mouse selection, clipboard actions and context menu.
-- 10,000 lines of scrollback per session.
+- 50,000 lines of scrollback per session by default.
 - Font zoom and terminal reset.
 - Desktop launcher and application icon.
 
@@ -76,10 +76,25 @@ sudo ninja -C build-native uninstall
 
 For development, running the executable directly is recommended.
 
+## Configuration
+
+Create `~/.config/vector/preferences.ini` (or `$XDG_CONFIG_HOME/vector/preferences.ini`) to customize new terminal sessions:
+
+```ini
+[terminal]
+font=Monospace 12
+theme=dark
+scrollback=50000
+```
+
+The terminal theme accepts `light` or `dark`; scrollback is limited to 100–200,000 lines. Existing sessions are not updated automatically.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl + Shift + N | New window |
+| Ctrl + Shift + F | Find |
 | Ctrl + Shift + T | New tab |
 | Ctrl + Shift + W | Close tab |
 | Ctrl + Page Up / Page Down | Previous / next tab |
