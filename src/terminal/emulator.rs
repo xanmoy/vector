@@ -10,6 +10,8 @@ pub struct Terminal {
     pub screen: Screen,
     pub cursor: Cursor,
     pub style: super::cell::Cell,
+    pub cursor_visible: bool,
+    primary_screen: Option<(Screen, Cursor)>,
     pub scrollback: std::collections::VecDeque<Vec<super::cell::Cell>>,
 }
 
@@ -25,7 +27,25 @@ impl Terminal {
             ),
             cursor: Cursor::new(),
             style: Default::default(),
+            cursor_visible: true,
+            primary_screen: None,
             scrollback: std::collections::VecDeque::new(),
+        }
+    }
+
+    pub fn set_alternate_screen(&mut self, enabled: bool) {
+        if enabled && self.primary_screen.is_none() {
+            let screen = Screen::new(self.screen.columns, self.screen.rows);
+            let primary = std::mem::replace(&mut self.screen, screen);
+            let cursor = std::mem::replace(&mut self.cursor, Cursor::new());
+            self.primary_screen = Some((primary, cursor));
+        } else if !enabled {
+            if let Some((screen, cursor)) = self.primary_screen.take() {
+                let (columns, rows) = (self.screen.columns, self.screen.rows);
+                self.screen = screen;
+                self.cursor = cursor;
+                self.resize(columns, rows);
+            }
         }
     }
 
@@ -91,10 +111,12 @@ impl Terminal {
             self.cursor.row += 1;
         } else {
             let columns = self.screen.columns;
-            if self.scrollback.len() >= 10_000 {
-                self.scrollback.pop_front();
+            if self.primary_screen.is_none() {
+                if self.scrollback.len() >= 10_000 {
+                    self.scrollback.pop_front();
+                }
+                self.scrollback.push_back(self.screen.cells[..columns].to_vec());
             }
-            self.scrollback.push_back(self.screen.cells[..columns].to_vec());
             self.screen.cells.copy_within(columns.., 0);
             let last_row = (self.screen.rows - 1) * columns;
             self.screen.cells[last_row..].fill(Default::default());
@@ -118,6 +140,8 @@ impl Terminal {
     }
 
     pub fn reset(&mut self) {
+        self.set_alternate_screen(false);
+        self.cursor_visible = true;
         self.screen.clear();
         self.cursor.home();
         self.style = Default::default();
