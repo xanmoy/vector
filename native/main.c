@@ -46,7 +46,9 @@ static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y,
     g_menu_append(menu, "Copy", "win.copy");
     g_menu_append(menu, "Paste", "win.paste");
     g_menu_append(menu, "Select All", "win.select-all");
+    g_menu_append(menu, "Find", "win.find");
     g_menu_append(menu, "New Tab", "win.new-tab");
+    g_menu_append(menu, "Preferences", "win.preferences");
     GtkWidget *popup = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
     g_object_unref(menu);
     gtk_widget_set_parent(popup, term);
@@ -369,6 +371,7 @@ static void activate(GtkApplication *app, gpointer data) {
     GtkWidget *button = gtk_button_new_from_icon_name("list-add-symbolic");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
     gtk_widget_set_tooltip_text(button, "New tab (Ctrl+Shift+T)");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, "New tab", -1);
     adw_header_bar_pack_start(ADW_HEADER_BAR(header), button);
     GMenu *menu = g_menu_new();
     GMenu *section;
@@ -399,9 +402,15 @@ static void activate(GtkApplication *app, gpointer data) {
     g_menu_append(section, "Keyboard Shortcuts", "win.shortcuts");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
     g_object_unref(section);
+    GtkWidget *find_button = gtk_button_new_from_icon_name("system-search-symbolic");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(find_button), "win.find");
+    gtk_widget_set_tooltip_text(find_button, "Find in terminal (Ctrl+Shift+F)");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(find_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Find in terminal", -1);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(header), find_button);
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
     gtk_widget_set_tooltip_text(menu_button, "Terminal actions");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(menu_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Terminal actions", -1);
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     g_object_unref(menu);
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), menu_button);
