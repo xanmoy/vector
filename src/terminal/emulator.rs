@@ -9,6 +9,7 @@ use super::{
 pub struct Terminal {
     pub screen: Screen,
     pub cursor: Cursor,
+    pub style: super::cell::Cell,
 }
 
 impl Terminal {
@@ -22,6 +23,7 @@ impl Terminal {
                 rows,
             ),
             cursor: Cursor::new(),
+            style: Default::default(),
         }
     }
 
@@ -63,6 +65,7 @@ impl Terminal {
                 self.cursor.row,
             )
         {
+            *cell = self.style;
             cell.character = character;
         }
 
@@ -111,6 +114,7 @@ impl Terminal {
     pub fn reset(&mut self) {
         self.screen.clear();
         self.cursor.home();
+        self.style = Default::default();
     }
 }
 
