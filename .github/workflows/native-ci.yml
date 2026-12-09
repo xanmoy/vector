@@ -19,9 +19,12 @@ jobs:
           test -s stage/usr/local/share/icons/hicolor/512x512/apps/dev.xanmoy.Vector.png
       - name: Exercise native shell startup and exit
         run: |
-          printf '#!/bin/sh\nprintf "Vector smoke test\\n"\nsleep 1\nexit 0\n' > "$PWD/smoke-shell"
+          printf '#!/bin/sh\nset -eu\ntest -t 0\ntest -t 1\ntest -t 2\nprintf "Vector smoke test\\n"\nprintf "PTY ready\\n" > "$VECTOR_SMOKE_MARKER"\nsleep 1\nexit 0\n' > "$PWD/smoke-shell"
           chmod +x "$PWD/smoke-shell"
           export SHELL="$PWD/smoke-shell"
+          export VECTOR_SMOKE_MARKER="$PWD/smoke-pty-ready"
+          rm -f "$VECTOR_SMOKE_MARKER"
           export GDK_BACKEND=x11
           export XDG_CONFIG_HOME="$PWD/smoke-config"
           timeout 30s xvfb-run -a dbus-run-session -- ./build-native/vector
+          test "$(cat "$VECTOR_SMOKE_MARKER")" = "PTY ready"
