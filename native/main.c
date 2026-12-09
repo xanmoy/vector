@@ -10,6 +10,15 @@ static void exited(VteTerminal *term, gint status, AdwTabView *view) {
     AdwTabPage *page = adw_tab_view_get_page(view, GTK_WIDGET(term));
     if (page) adw_tab_view_close_page(view, page);
 }
+static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
+    (void)pspec;
+    if (adw_tab_view_get_n_pages(view) == 0) gtk_window_close(win);
+}
+static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data) {
+    (void)pspec; (void)data;
+    VteTerminal *term = active(view);
+    if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
+}
 static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
     (void)pid; (void)data;
     if (error) {
@@ -21,11 +30,11 @@ static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
 static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y, gpointer data) {
     (void)n;
     GtkWidget *term = GTK_WIDGET(data);
-    GtkWidget *popover = gtk_widget_get_first_child(term);
-    (void)popover;
+
     GMenu *menu = g_menu_new();
     g_menu_append(menu, "Copy", "win.copy");
     g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "Select All", "win.select-all");
     g_menu_append(menu, "New Tab", "win.new-tab");
     GtkWidget *popup = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
     g_object_unref(menu);
@@ -78,6 +87,9 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
     if (!term) return;
     if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+    else if (g_str_equal(name, "select-all")) vte_terminal_select_all(term);
+    else if (g_str_equal(name, "next-tab")) adw_tab_view_select_next_page(view);
+    else if (g_str_equal(name, "previous-tab")) adw_tab_view_select_previous_page(view);
     else if (g_str_equal(name, "paste")) vte_terminal_paste_clipboard(term);
     else if (g_str_equal(name, "close-tab")) adw_tab_view_close_page(view, adw_tab_view_get_selected_page(view));
     else if (g_str_equal(name, "zoom-in")) vte_terminal_set_font_scale(term, MIN(3.0, vte_terminal_get_font_scale(term)+0.1));
@@ -100,8 +112,7 @@ static void activate(GtkApplication *app, gpointer data) {
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
         ".vector-terminal { padding: 12px; }"
-        ".vector-header { min-height: 36px; padding: 0 8px; background: #303034; color: #eeeeef; }"
-        "");
+        ".vector-header { min-height: 36px; padding: 0 8px; }");
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(win), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
     gtk_window_set_title(GTK_WINDOW(win), "Vector");
@@ -140,6 +151,11 @@ static void activate(GtkApplication *app, gpointer data) {
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-in", "<Ctrl>plus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-out", "<Ctrl>minus");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "zoom-reset", "<Ctrl>0");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "select-all", "<Ctrl><Shift>a");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "next-tab", "<Ctrl>Page_Down");
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "previous-tab", "<Ctrl>Page_Up");
+    g_signal_connect(view, "notify::n-pages", G_CALLBACK(pages_changed), win);
+    g_signal_connect(view, "notify::selected-page", G_CALLBACK(selected_changed), NULL);
     new_tab(ADW_TAB_VIEW(view));
     gtk_window_present(GTK_WINDOW(win));
 }
