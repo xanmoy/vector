@@ -64,8 +64,8 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_window_set_default_size(GTK_WINDOW(win), 1000, 650);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *header = adw_header_bar_new();
-    GtkWidget *view = adw_tab_view_new();
-    GtkWidget *bar = adw_tab_bar_new();
+    GtkWidget *view = GTK_WIDGET(adw_tab_view_new());
+    GtkWidget *bar = GTK_WIDGET(adw_tab_bar_new());
     adw_tab_bar_set_view(ADW_TAB_BAR(bar), ADW_TAB_VIEW(view));
     GtkWidget *button = gtk_button_new_from_icon_name("tab-new-symbolic");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
