@@ -70,6 +70,27 @@ impl TerminalApp {
     // Keyboard → PTY
     // ---------------------------------------------------------
 
+    fn resize_terminal(&mut self, size: PhysicalSize<u32>) {
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        // Provisional cell metrics for the 16px monospace font.
+        let columns = (size.width / 10).clamp(1, u16::MAX as u32) as u16;
+        let rows = (size.height / 20).clamp(1, u16::MAX as u32) as u16;
+        if let Some(pty) = &self.pty {
+            if let Err(error) = pty.resize(rows, columns) {
+                eprintln!("PTY resize error: {error}");
+                return;
+            }
+        }
+        if let Some(terminal) = &mut self.terminal {
+            terminal.resize(columns as usize, rows as usize);
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.text.buffer.set_size(Some(size.width as f32), Some(size.height as f32));
+        }
+    }
+
     fn handle_key_event(&mut self, event: KeyEvent) {
         if event.state != ElementState::Pressed {
             return;
@@ -478,6 +499,10 @@ impl ApplicationHandler for TerminalApp {
 
         self.window = Some(window);
         self.renderer = Some(renderer);
+        if let Some(window) = &self.window {
+            let size = window.inner_size();
+            self.resize_terminal(size);
+        }
 
         if let Some(window) = &self.window {
             window.request_redraw();
@@ -518,6 +543,7 @@ impl ApplicationHandler for TerminalApp {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size);
                 }
+                self.resize_terminal(size);
 
                 if let Some(window) = &self.window {
                     window.request_redraw();
