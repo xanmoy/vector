@@ -86,6 +86,83 @@ static void apply_preferences(VteTerminal *term) {
     g_free(theme);
     g_key_file_unref(key);
 }
+static void save_preferences(GtkButton *button, GtkWindow *dialog) {
+    (void)button;
+    GtkFontButton *font = g_object_get_data(G_OBJECT(dialog), "font");
+    GtkDropDown *theme = g_object_get_data(G_OBJECT(dialog), "theme");
+    GtkSpinButton *lines = g_object_get_data(G_OBJECT(dialog), "lines");
+    GtkLabel *status = g_object_get_data(G_OBJECT(dialog), "status");
+    GKeyFile *key = load_preferences();
+    gchar *name = gtk_font_chooser_get_font(GTK_FONT_CHOOSER(font));
+    g_key_file_set_string(key, "terminal", "font", name ? name : "Monospace 12");
+    g_free(name);
+    g_key_file_set_string(key, "terminal", "theme", gtk_drop_down_get_selected(theme) == 1 ? "light" : "dark");
+    g_key_file_set_integer(key, "terminal", "scrollback", gtk_spin_button_get_value_as_int(lines));
+    gchar *dir = g_build_filename(g_get_user_config_dir(), "vector", NULL);
+    gchar *path = g_build_filename(dir, "preferences.ini", NULL);
+    GError *error = NULL;
+    if (g_mkdir_with_parents(dir, 0700) != 0)
+        gtk_label_set_text(status, "Could not create configuration directory.");
+    else if (!g_key_file_save_to_file(key, path, &error))
+        gtk_label_set_text(status, error->message);
+    else
+        gtk_label_set_text(status, "Saved. Applies to new terminal sessions.");
+    g_clear_error(&error);
+    g_free(path);
+    g_free(dir);
+    g_key_file_unref(key);
+}
+static void preferences(AdwTabView *view) {
+    GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
+    GtkWidget *dialog = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(dialog), "Vector Preferences");
+    gtk_window_set_transient_for(GTK_WINDOW(dialog), parent);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
+    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 420, -1);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_widget_set_margin_top(box, 20);
+    gtk_widget_set_margin_bottom(box, 20);
+    gtk_widget_set_margin_start(box, 20);
+    gtk_widget_set_margin_end(box, 20);
+    GKeyFile *key = load_preferences();
+    gchar *name = g_key_file_get_string(key, "terminal", "font", NULL);
+    GtkWidget *font = gtk_font_button_new_with_font(name && *name ? name : "Monospace 12");
+    g_free(name);
+    const gchar *themes[] = {"Dark", "Light", NULL};
+    GtkWidget *theme = gtk_drop_down_new_from_strings(themes);
+    gchar *value = g_key_file_get_string(key, "terminal", "theme", NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(theme), g_strcmp0(value, "light") == 0 ? 1 : 0);
+    g_free(value);
+    GError *error = NULL;
+    gint count = g_key_file_get_integer(key, "terminal", "scrollback", &error);
+    GtkWidget *lines = gtk_spin_button_new_with_range(100, 200000, 100);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(lines), error ? 50000 : CLAMP(count, 100, 200000));
+    g_clear_error(&error);
+    g_key_file_unref(key);
+    GtkWidget *status = gtk_label_new("Changes apply to new terminal sessions.");
+    gtk_label_set_wrap(GTK_LABEL(status), TRUE);
+    GtkWidget *save = gtk_button_new_with_label("Save Preferences");
+    gtk_widget_add_css_class(save, "suggested-action");
+    GtkWidget *controls[] = {font, theme, lines};
+    const gchar *labels[] = {"Terminal font", "Terminal theme", "Scrollback lines"};
+    for (guint i = 0; i < G_N_ELEMENTS(controls); i++) {
+        GtkWidget *label = gtk_label_new(labels[i]);
+        gtk_label_set_xalign(GTK_LABEL(label), 0);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(controls[i]), GTK_ACCESSIBLE_PROPERTY_LABEL, labels[i], -1);
+        gtk_box_append(GTK_BOX(box), label);
+        gtk_box_append(GTK_BOX(box), controls[i]);
+    }
+    gtk_box_append(GTK_BOX(box), save);
+    gtk_box_append(GTK_BOX(box), status);
+    g_object_set_data(G_OBJECT(dialog), "font", font);
+    g_object_set_data(G_OBJECT(dialog), "theme", theme);
+    g_object_set_data(G_OBJECT(dialog), "lines", lines);
+    g_object_set_data(G_OBJECT(dialog), "status", status);
+    g_signal_connect(save, "clicked", G_CALLBACK(save_preferences), dialog);
+    gtk_window_set_child(GTK_WINDOW(dialog), box);
+    gtk_window_present(GTK_WINDOW(dialog));
+}
 static void new_tab(AdwTabView *view) {
     VteTerminal *previous = active(view);
     gchar *directory = NULL;
@@ -179,6 +256,7 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     AdwTabView *view = ADW_TAB_VIEW(data);
     const gchar *name = g_action_get_name(G_ACTION(a));
     VteTerminal *term = active(view);
+    if (g_str_equal(name, "preferences")) { preferences(view); return; }
     if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
     if (g_str_equal(name, "new-window")) {
         GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(view));
@@ -250,6 +328,7 @@ static void activate(GtkApplication *app, gpointer data) {
     g_menu_append(menu, "Zoom Out", "win.zoom-out");
     g_menu_append(menu, "Reset Zoom", "win.zoom-reset");
     g_menu_append(menu, "Reset Terminal", "win.reset");
+    g_menu_append(menu, "Preferences", "win.preferences");
     g_menu_append(menu, "Close Tab", "win.close-tab");
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -284,6 +363,7 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_widget_set_vexpand(view, TRUE);
     gtk_box_append(GTK_BOX(box), view);
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), box);
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "preferences", "<Ctrl>comma");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-window", "<Ctrl><Shift>n");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-tab", "<Ctrl><Shift>t");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "close-tab", "<Ctrl><Shift>w");
