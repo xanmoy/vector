@@ -36,6 +36,7 @@ struct TerminalApp {
 
     // Bytes produced by the PTY reader.
     pty_rx: Option<Receiver<Vec<u8>>>,
+    shell_closed: bool,
 
     // Terminal state.
     terminal: Option<Terminal>,
@@ -65,6 +66,7 @@ impl TerminalApp {
             renderer: None,
             pty: None,
             pty_rx: None,
+            shell_closed: false,
             terminal: None,
             parser: None,
         }
@@ -197,7 +199,11 @@ impl TerminalApp {
             for _ in 0..64 {
                 match rx.try_recv() {
                     Ok(data) => chunks.push(data),
-                    Err(_) => break,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.shell_closed = true;
+                        break;
+                    }
                 }
             }
         }
@@ -487,7 +493,7 @@ impl ApplicationHandler for TerminalApp {
 
             Err(error) => {
                 eprintln!("Failed to start PTY: {error}");
-
+                event_loop.exit();
                 return;
             }
         };
@@ -538,6 +544,10 @@ impl ApplicationHandler for TerminalApp {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
+        }
+        if self.shell_closed {
+            event_loop.exit();
+            return;
         }
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
             std::time::Instant::now() + std::time::Duration::from_millis(16),
