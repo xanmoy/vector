@@ -18,6 +18,7 @@ pub struct TextRenderer {
     cells: Vec<crate::terminal::cell::Cell>,
     columns: usize,
     cursor: (usize, usize),
+    cursor_visible: bool,
 }
 
 impl TextRenderer {
@@ -47,6 +48,7 @@ impl TextRenderer {
             cells: Vec::new(),
             columns: 0,
             cursor: (0, 0),
+            cursor_visible: true,
         }
     }
 
@@ -54,6 +56,7 @@ impl TextRenderer {
         &mut self,
         terminal: &Terminal,
     ) {
+        self.cursor_visible = terminal.cursor_visible;
         self.cells.clone_from(&terminal.screen.cells);
         self.columns = terminal.screen.columns;
         self.cursor = (terminal.cursor.column.min(self.columns.saturating_sub(1)), terminal.cursor.row);
@@ -185,6 +188,9 @@ impl TextRenderer {
         );
 
         // Underline cursor, kept separate from the terminal cell contents.
+        if !self.cursor_visible {
+            return pixels;
+        }
         let (column, row) = self.cursor;
         for y in (row * 20 + 18)..(row * 20 + 20).min(height as usize) {
             for x in (column * 10)..(column * 10 + 10).min(width as usize) {
