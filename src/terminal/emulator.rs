@@ -25,6 +25,25 @@ impl Terminal {
         }
     }
 
+    pub fn resize(&mut self, columns: usize, rows: usize) {
+        let columns = columns.max(1);
+        let rows = rows.max(1);
+        if columns == self.screen.columns && rows == self.screen.rows {
+            return;
+        }
+        let mut screen = Screen::new(columns, rows);
+        for row in 0..rows.min(self.screen.rows) {
+            for column in 0..columns.min(self.screen.columns) {
+                if let (Some(source), Some(target)) = (self.screen.get(column, row), screen.get_mut(column, row)) {
+                    *target = *source;
+                }
+            }
+        }
+        self.screen = screen;
+        self.cursor.row = self.cursor.row.min(rows - 1);
+        self.cursor.column = self.cursor.column.min(columns - 1);
+    }
+
     pub fn put_char(
         &mut self,
         character: char,
@@ -98,6 +117,19 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::Terminal;
+
+    #[test]
+    fn resize_preserves_visible_cells_and_clamps_cursor() {
+        let mut terminal = Terminal::new(4, 3);
+        terminal.put_char('a');
+        terminal.cursor.row = 2;
+        terminal.cursor.column = 3;
+        terminal.resize(2, 2);
+        assert_eq!(terminal.screen.get(0, 0).unwrap().character, 'a');
+        assert_eq!(terminal.screen.cells.len(), 4);
+        assert_eq!(terminal.cursor.row, 1);
+        assert_eq!(terminal.cursor.column, 1);
+    }
 
     #[test]
     fn wrapping_at_bottom_scrolls_screen() {
