@@ -107,6 +107,9 @@ impl Perform for TerminalPerformer<'_> {
         _ignore: bool,
         action: char,
     ) {
+        if _ignore || !_intermediates.is_empty() {
+            return;
+        }
         let values: Vec<u16> = params
             .iter()
             .filter_map(|param| {
@@ -124,7 +127,7 @@ impl Perform for TerminalPerformer<'_> {
                 let amount =
                     values.first()
                         .copied()
-                        .unwrap_or(1);
+                        .unwrap_or(1).max(1);
 
                 self.terminal.cursor.row =
                     self.terminal.cursor.row
@@ -142,7 +145,7 @@ impl Perform for TerminalPerformer<'_> {
                 let amount =
                     values.first()
                         .copied()
-                        .unwrap_or(1);
+                        .unwrap_or(1).max(1);
 
                 self.terminal.cursor.row =
                     (
@@ -166,7 +169,7 @@ impl Perform for TerminalPerformer<'_> {
                 let amount =
                     values.first()
                         .copied()
-                        .unwrap_or(1);
+                        .unwrap_or(1).max(1);
 
                 self.terminal.cursor.column =
                     (
@@ -190,7 +193,7 @@ impl Perform for TerminalPerformer<'_> {
                 let amount =
                     values.first()
                         .copied()
-                        .unwrap_or(1);
+                        .unwrap_or(1).max(1);
 
                 self.terminal.cursor.column =
                     self.terminal.cursor.column
@@ -309,7 +312,7 @@ impl Perform for TerminalPerformer<'_> {
                     }
 
                     // Entire screen
-                    2 | 3 => {
+                    2 => {
                         self.terminal
                             .screen
                             .clear();
@@ -384,6 +387,23 @@ impl Perform for TerminalPerformer<'_> {
                 }
             }
 
+            'G' | '`' => {
+                self.terminal.cursor.column = (values.first().copied().unwrap_or(1).max(1) as usize - 1).min(self.terminal.screen.columns.saturating_sub(1));
+            }
+            'd' => {
+                self.terminal.cursor.row = (values.first().copied().unwrap_or(1).max(1) as usize - 1).min(self.terminal.screen.rows.saturating_sub(1));
+            }
+            'X' => {
+                let row = self.terminal.cursor.row;
+                let start = self.terminal.cursor.column;
+                let count = values.first().copied().unwrap_or(1).max(1) as usize;
+                for column in start..start.saturating_add(count).min(self.terminal.screen.columns) {
+                    if let Some(cell) = self.terminal.screen.get_mut(column, row) {
+                        *cell = Default::default();
+                    }
+                }
+            }
+
             // SGR — colors/styles.
             //
             // We will implement:
@@ -428,5 +448,29 @@ impl Perform for TerminalPerformer<'_> {
         // - hyperlinks
         // - notifications
         // - clipboard integration
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_escape_sequence_preserves_parser_state() {
+        let mut terminal = Terminal::new(8, 3);
+        let mut parser = TerminalParser::new();
+        parser.process(&mut terminal, b"\x1b[2;");
+        parser.process(&mut terminal, b"3HX");
+        assert_eq!(terminal.screen.get(2, 1).unwrap().character, 'X');
+    }
+
+    #[test]
+    fn erase_characters_does_not_move_cursor() {
+        let mut terminal = Terminal::new(8, 2);
+        let mut parser = TerminalParser::new();
+        parser.process(&mut terminal, b"abcd\x1b[2G\x1b[2X");
+        assert_eq!(terminal.cursor.column, 1);
+        assert_eq!(terminal.screen.get(1, 0).unwrap().character, ' ');
+        assert_eq!(terminal.screen.get(3, 0).unwrap().character, 'd');
     }
 }
