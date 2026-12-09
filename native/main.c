@@ -160,6 +160,12 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     const gchar *name = g_action_get_name(G_ACTION(a));
     VteTerminal *term = active(view);
     if (g_str_equal(name, "new-tab")) { new_tab(view); return; }
+    if (g_str_equal(name, "new-window")) {
+        GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(view));
+        GtkApplication *app = gtk_window_get_application(GTK_WINDOW(root));
+        g_application_activate(G_APPLICATION(app));
+        return;
+    }
     if (g_str_equal(name, "find")) {
         GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
         gtk_search_bar_set_search_mode(bar, TRUE);
@@ -191,12 +197,15 @@ static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, co
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
     GtkWidget *win = adw_application_window_new(app);
-    GtkCssProvider *css = gtk_css_provider_new();
+    GtkCssProvider *css = g_object_get_data(G_OBJECT(app), "vector-css");
+    if (!css) {
+    css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
         ".vector-terminal { padding: 12px; }"
         ".vector-header { min-height: 36px; padding: 0 8px; }");
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(win), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    g_object_unref(css);
+    g_object_set_data_full(G_OBJECT(app), "vector-css", css, g_object_unref);
+    }
     gtk_window_set_title(GTK_WINDOW(win), "Vector");
     gtk_window_set_default_size(GTK_WINDOW(win), 1000, 650);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -215,6 +224,7 @@ static void activate(GtkApplication *app, gpointer data) {
     g_menu_append(menu, "New Tab", "win.new-tab");
     g_menu_append(menu, "Copy", "win.copy");
     g_menu_append(menu, "Paste", "win.paste");
+    g_menu_append(menu, "New Window", "win.new-window");
     g_menu_append(menu, "Find", "win.find");
     g_menu_append(menu, "Zoom In", "win.zoom-in");
     g_menu_append(menu, "Zoom Out", "win.zoom-out");
@@ -254,6 +264,7 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_widget_set_vexpand(view, TRUE);
     gtk_box_append(GTK_BOX(box), view);
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), box);
+    add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-window", "<Ctrl><Shift>n");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-tab", "<Ctrl><Shift>t");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "close-tab", "<Ctrl><Shift>w");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "copy", "<Ctrl><Shift>c");
