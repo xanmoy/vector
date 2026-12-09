@@ -48,6 +48,7 @@ struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     size: PhysicalSize<u32>,
+    direct_upload: bool,
 
     // Text shaping / layout.
     text: TextRenderer,
@@ -211,6 +212,37 @@ impl TerminalApp {
             }
         };
 
+        // Bootstrap renderer: rasterize terminal text and upload it directly
+        // to the acquired surface when the backend supports COPY_DST.
+        if renderer.direct_upload {
+            let width = renderer.config.width;
+            let height = renderer.config.height;
+            let mut pixels = renderer.text.render_rgba(width, height);
+            if matches!(renderer.config.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb) {
+                for pixel in pixels.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+            }
+            renderer.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &output.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            );
+            renderer.queue.submit(std::iter::empty());
+            renderer.queue.present(output);
+            return;
+        }
+
         let view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -325,10 +357,18 @@ impl Renderer {
 
         println!("GPU device created.");
 
-        let config = surface
+        let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("Surface is not supported by this GPU");
 
+        let capabilities = surface.get_capabilities(&adapter);
+        let direct_upload = capabilities.usages.contains(wgpu::TextureUsages::COPY_DST)
+            && matches!(config.format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        if direct_upload {
+            config.usage |= wgpu::TextureUsages::COPY_DST;
+        } else {
+            eprintln!("Surface does not support direct terminal text upload; text rendering unavailable on this backend.");
+        }
         surface.configure(&device, &config);
 
         println!("WGPU surface configured.");
@@ -343,6 +383,7 @@ impl Renderer {
             queue,
             config,
             size,
+            direct_upload,
             text,
         }
     }
