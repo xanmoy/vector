@@ -52,6 +52,13 @@ static void new_tab(AdwTabView *view) {
     gtk_widget_add_controller(GTK_WIDGET(term), GTK_EVENT_CONTROLLER(click));
     vte_terminal_set_mouse_autohide(term, TRUE);
     vte_terminal_set_font_scale(term, 1.0);
+    GdkRGBA fg, bg;
+    gdk_rgba_parse(&fg, "#e6e6e6");
+    gdk_rgba_parse(&bg, "#1c1c1e");
+    vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
+    PangoFontDescription *font = pango_font_description_from_string("Monospace 12");
+    vte_terminal_set_font(term, font);
+    pango_font_description_free(font);
     AdwTabPage *page = adw_tab_view_append(view, GTK_WIDGET(term));
     adw_tab_page_set_title(page, "Terminal");
     adw_tab_view_set_selected_page(view, page);
@@ -87,17 +94,47 @@ static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, co
     gtk_application_set_accels_for_action(app, full, accels);
     g_free(full);
 }
+static void close_window(GtkButton *button, GtkWindow *win) { (void)button; gtk_window_close(win); }
+static void minimize_window(GtkButton *button, GtkWindow *win) { (void)button; gtk_window_minimize(win); }
+static void maximize_window(GtkButton *button, GtkWindow *win) {
+    (void)button;
+    if (gtk_window_is_maximized(win)) gtk_window_unmaximize(win); else gtk_window_maximize(win);
+}
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
     GtkWidget *win = adw_application_window_new(app);
     GtkCssProvider *css = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(css, ".vector-terminal { padding: 8px; }");
+    gtk_css_provider_load_from_string(css,
+        ".vector-terminal { padding: 12px; }"
+        ".vector-header { min-height: 36px; padding: 0 8px; background: #303034; color: #eeeeef; }"
+        ".vector-header button { min-height: 24px; min-width: 24px; padding: 2px; }"
+        ".traffic { min-width: 12px; min-height: 12px; padding: 0; margin: 0 3px; border-radius: 999px; border: none; box-shadow: none; }"
+        ".traffic.close { background: #ff5f57; }"
+        ".traffic.minimize { background: #febc2e; }"
+        ".traffic.maximize { background: #28c840; }");
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(win), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
     gtk_window_set_title(GTK_WINDOW(win), "Vector");
     gtk_window_set_default_size(GTK_WINDOW(win), 1000, 650);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *header = adw_header_bar_new();
+    gtk_widget_add_css_class(header, "vector-header");
+    adw_header_bar_set_show_start_title_buttons(ADW_HEADER_BAR(header), FALSE);
+    adw_header_bar_set_show_end_title_buttons(ADW_HEADER_BAR(header), FALSE);
+    GtkWidget *traffic = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    const char *classes[] = {"close", "minimize", "maximize"};
+    const char *labels[] = {"Close window", "Minimize window", "Maximize or restore window"};
+    GCallback callbacks[] = {G_CALLBACK(close_window), G_CALLBACK(minimize_window), G_CALLBACK(maximize_window)};
+    for (int i = 0; i < 3; i++) {
+        GtkWidget *b = gtk_button_new();
+        gtk_widget_add_css_class(b, "traffic");
+        gtk_widget_add_css_class(b, classes[i]);
+        gtk_widget_set_tooltip_text(b, labels[i]);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, labels[i], -1);
+        g_signal_connect(b, "clicked", callbacks[i], win);
+        gtk_box_append(GTK_BOX(traffic), b);
+    }
+    adw_header_bar_pack_start(ADW_HEADER_BAR(header), traffic);
     GtkWidget *view = GTK_WIDGET(adw_tab_view_new());
     GtkWidget *bar = GTK_WIDGET(adw_tab_bar_new());
     adw_tab_bar_set_autohide(ADW_TAB_BAR(bar), TRUE);
@@ -106,7 +143,7 @@ static void activate(GtkApplication *app, gpointer data) {
     GtkWidget *button = gtk_button_new_from_icon_name("list-add-symbolic");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(button), "win.new-tab");
     gtk_widget_set_tooltip_text(button, "New tab");
-    adw_header_bar_pack_start(ADW_HEADER_BAR(header), button);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(header), button);
     GMenu *menu = g_menu_new();
     g_menu_append(menu, "New Tab", "win.new-tab");
     g_menu_append(menu, "Copy", "win.copy");
