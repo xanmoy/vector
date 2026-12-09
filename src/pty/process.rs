@@ -3,16 +3,18 @@ use portable_pty::{
     native_pty_system,
     CommandBuilder,
     MasterPty,
+    Child,
     PtySize,
 };
 
 use std::io::{Read, Write};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 
 pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
+    child: Box<dyn Child + Send + Sync>,
 }
 
 impl Pty {
@@ -33,11 +35,14 @@ impl Pty {
 
         println!("Starting shell: {shell}");
 
-        let command = CommandBuilder::new(shell);
+        let mut command = CommandBuilder::new(shell);
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
 
-        pair.slave
+        let child = pair.slave
             .spawn_command(command)
             .context("failed to spawn shell")?;
+        drop(pair.slave);
 
         let reader = pair
             .master
@@ -49,7 +54,7 @@ impl Pty {
             .take_writer()
             .context("failed to get PTY writer")?;
 
-        let (tx, rx): (Sender<Vec<u8>>, Receiver<Vec<u8>>) = mpsc::channel();
+        let (tx, rx): (SyncSender<Vec<u8>>, Receiver<Vec<u8>>) = mpsc::sync_channel(128);
 
         thread::spawn(move || {
             Self::read_loop(reader, tx);
@@ -58,12 +63,13 @@ impl Pty {
         let pty = Self {
             master: pair.master,
             writer,
+            child,
         };
 
         Ok((pty, rx))
     }
 
-    fn read_loop(mut reader: Box<dyn Read + Send>, tx: Sender<Vec<u8>>) {
+    fn read_loop(mut reader: Box<dyn Read + Send>, tx: SyncSender<Vec<u8>>) {
         let mut buffer = [0u8; 8192];
 
         loop {
@@ -76,6 +82,7 @@ impl Pty {
                     }
                 }
 
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(error) => {
                     eprintln!("PTY read error: {error}");
                     break;
@@ -99,5 +106,13 @@ impl Pty {
         })?;
 
         Ok(())
+    }
+}
+impl Drop for Pty {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 }
