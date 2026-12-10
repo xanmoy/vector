@@ -88,9 +88,23 @@ static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
     (void)pspec;
     if (adw_tab_view_get_n_pages(view) == 0) gtk_window_close(win);
 }
+static void free_last_terminal(gpointer data) {
+    GWeakRef *ref = data;
+    g_weak_ref_clear(ref);
+    g_free(ref);
+}
 static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data) {
     (void)pspec; (void)data;
     VteTerminal *term = active(view);
+    if (term) {
+        GWeakRef *last = g_object_get_data(G_OBJECT(view), "vector-last-terminal");
+        if (!last) {
+            last = g_new0(GWeakRef, 1);
+            g_weak_ref_init(last, NULL);
+            g_object_set_data_full(G_OBJECT(view), "vector-last-terminal", last, free_last_terminal);
+        }
+        g_weak_ref_set(last, G_OBJECT(adw_tab_view_get_selected_page(view)));
+    }
     GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
     GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
     if (!term && bar) gtk_search_bar_set_search_mode(bar, FALSE);
@@ -233,16 +247,18 @@ static void discard_settings(GtkButton *button, GtkWidget *layout) {
 static void settings_command(GtkButton *button, AdwTabView *view) {
     const gchar *name = g_object_get_data(G_OBJECT(button), "vector-command");
     if (!g_str_equal(name, "new-window") && !g_str_equal(name, "new-tab")) {
+        GWeakRef *last = g_object_get_data(G_OBJECT(view), "vector-last-terminal");
+        AdwTabPage *recent = last ? g_weak_ref_get(last) : NULL;
         AdwTabPage *target = NULL;
         for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
             AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
-            if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal")) {
-                target = page;
-                break;
-            }
+            if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal")) continue;
+            if (!target) target = page;
+            if (page == recent) { target = page; break; }
         }
+        if (target) adw_tab_view_set_selected_page(view, target);
+        g_clear_object(&recent);
         if (!target) return;
-        adw_tab_view_set_selected_page(view, target);
     }
     gchar *action = g_strdup_printf("win.%s", name);
     gtk_widget_activate_action(GTK_WIDGET(view), action, NULL);
@@ -332,7 +348,7 @@ static void preferences(AdwTabView *view) {
     gtk_widget_add_css_class(heading, "title-1");
     gtk_label_set_xalign(GTK_LABEL(heading), 0);
     gtk_box_append(GTK_BOX(commands), heading);
-    GtkWidget *note = gtk_label_new("Session commands switch to the first available terminal tab. If none is open, create a new tab first.");
+    GtkWidget *note = gtk_label_new("Session commands target the last active terminal tab, or the first available terminal if it was closed. If none is open, create a new tab first.");
     gtk_label_set_wrap(GTK_LABEL(note), TRUE);
     gtk_label_set_xalign(GTK_LABEL(note), 0);
     gtk_box_append(GTK_BOX(commands), note);
