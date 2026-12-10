@@ -253,12 +253,19 @@ static void settings_command(GtkButton *button, AdwTabView *view) {
         for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
             AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
             if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal")) continue;
-            if (!target) target = page;
             if (page == recent) { target = page; break; }
         }
         if (target) adw_tab_view_set_selected_page(view, target);
         g_clear_object(&recent);
-        if (!target) return;
+        if (!target) {
+            GtkWidget *settings = gtk_widget_get_ancestor(GTK_WIDGET(button), ADW_TYPE_TAB_VIEW);
+            if (settings) {
+                AdwTabPage *selected = adw_tab_view_get_selected_page(view);
+                GtkLabel *status = selected ? g_object_get_data(G_OBJECT(adw_tab_page_get_child(selected)), "status") : NULL;
+                if (status) gtk_label_set_text(status, "Select a terminal tab before running a session action.");
+            }
+            return;
+        }
     }
     gchar *action = g_strdup_printf("win.%s", name);
     gtk_widget_activate_action(GTK_WIDGET(view), action, NULL);
@@ -348,7 +355,7 @@ static void preferences(AdwTabView *view) {
     gtk_widget_add_css_class(heading, "title-1");
     gtk_label_set_xalign(GTK_LABEL(heading), 0);
     gtk_box_append(GTK_BOX(commands), heading);
-    GtkWidget *note = gtk_label_new("Session commands target the last active terminal tab, or the first available terminal if it was closed. If none is open, create a new tab first.");
+    GtkWidget *note = gtk_label_new("Session commands target the last active terminal. Select a terminal first if that session has closed.");
     gtk_label_set_wrap(GTK_LABEL(note), TRUE);
     gtk_label_set_xalign(GTK_LABEL(note), 0);
     gtk_box_append(GTK_BOX(commands), note);
