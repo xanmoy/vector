@@ -149,6 +149,12 @@ static void apply_preferences_from_key(VteTerminal *term, GKeyFile *key) {
     vte_terminal_set_cursor_shape(term, g_strcmp0(cursor, "ibeam") == 0 ? VTE_CURSOR_SHAPE_IBEAM : g_strcmp0(cursor, "underline") == 0 ? VTE_CURSOR_SHAPE_UNDERLINE : VTE_CURSOR_SHAPE_BLOCK);
     g_free(cursor);
 }
+static void apply_interface_theme(GKeyFile *key) {
+    gchar *theme = g_key_file_get_string(key, "terminal", "theme", NULL);
+    adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
+        g_strcmp0(theme, "light") == 0 ? ADW_COLOR_SCHEME_FORCE_LIGHT : ADW_COLOR_SCHEME_FORCE_DARK);
+    g_free(theme);
+}
 static void apply_preferences(VteTerminal *term) {
     GKeyFile *key = load_preferences();
     apply_preferences_from_key(term, key);
@@ -177,6 +183,7 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     else if (!g_key_file_save_to_file(key, path, &error))
         gtk_label_set_text(status, error->message);
     else {
+        apply_interface_theme(key);
         GtkWindow *parent = gtk_window_get_transient_for(dialog);
         GtkApplication *app = gtk_window_get_application(parent);
         for (GList *item = gtk_application_get_windows(app); item; item = item->next) {
@@ -197,7 +204,7 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
 }
 static void preferences(AdwTabView *view) {
     GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
-    GtkWidget *dialog = gtk_window_new();
+    GtkWidget *dialog = adw_window_new();
     gtk_window_set_title(GTK_WINDOW(dialog), "Vector Preferences");
     gtk_window_set_transient_for(GTK_WINDOW(dialog), parent);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
@@ -249,7 +256,10 @@ static void preferences(AdwTabView *view) {
     g_object_set_data(G_OBJECT(dialog), "cursor", cursor);
     g_object_set_data(G_OBJECT(dialog), "status", status);
     g_signal_connect(save, "clicked", G_CALLBACK(save_preferences), dialog);
-    gtk_window_set_child(GTK_WINDOW(dialog), box);
+    GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(layout), adw_header_bar_new());
+    gtk_box_append(GTK_BOX(layout), box);
+    adw_window_set_content(ADW_WINDOW(dialog), layout);
     gtk_window_present(GTK_WINDOW(dialog));
 }
 static void new_tab(AdwTabView *view) {
@@ -446,6 +456,9 @@ static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, co
 }
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
+    GKeyFile *initial_preferences = load_preferences();
+    apply_interface_theme(initial_preferences);
+    g_key_file_unref(initial_preferences);
     GtkWidget *win = adw_application_window_new(app);
     GtkCssProvider *css = g_object_get_data(G_OBJECT(app), "vector-css");
     if (!css) {
