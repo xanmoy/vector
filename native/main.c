@@ -118,6 +118,7 @@ static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data)
 static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
     (void)pid; (void)data;
     if (error && term) {
+        if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) return;
         GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
         if (session)
             g_object_set_data(G_OBJECT(session), "shell-exited", GINT_TO_POINTER(1));
