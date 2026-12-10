@@ -29,7 +29,9 @@ The current desktop application uses GTK4, Libadwaita and VTE. The original Rust
 - Dynamic session titles and keyboard tab navigation.
 - Mouse selection, clipboard actions and context menu.
 - 50,000 lines of scrollback per session by default.
-- Font zoom and terminal reset.
+- Font zoom, terminal reset, searchable scrollback and visible scrollbar.
+- Multiple windows, grouped graphical actions and a keyboard shortcut reference.
+- Persistent graphical preferences for font, theme, scrollback and cursor shape.
 - Desktop launcher and application icon.
 
 VTE provides the underlying terminal protocol, text rendering and input handling. Comprehensive compatibility and performance testing remain in progress.
@@ -78,16 +80,17 @@ For development, running the executable directly is recommended.
 
 ## Configuration
 
-Create `~/.config/vector/preferences.ini` (or `$XDG_CONFIG_HOME/vector/preferences.ini`) to customize new terminal sessions:
+Open **Preferences** from the application menu or press Ctrl + comma. Settings are stored in `~/.config/vector/preferences.ini` (or `$XDG_CONFIG_HOME/vector/preferences.ini`):
 
 ```ini
 [terminal]
 font=Monospace 12
 theme=dark
 scrollback=50000
+cursor=block
 ```
 
-The terminal theme accepts `light` or `dark`; scrollback is limited to 100–200,000 lines. Existing sessions are not updated automatically.
+The terminal theme accepts `light` or `dark`; scrollback is limited to 100–200,000 lines. Cursor shape accepts `block`, `ibeam` or `underline`. Saving through the graphical preferences applies settings to all open terminal windows and future sessions. Manual file edits are read when creating a new session. Interactive synchronization testing is still pending.
 
 ## Keyboard shortcuts
 
@@ -103,6 +106,10 @@ The terminal theme accepts `light` or `dark`; scrollback is limited to 100–200
 | Ctrl + Plus / Minus | Zoom in / out |
 | Ctrl + 0 | Reset zoom |
 | Ctrl + Shift + R | Reset terminal |
+| Ctrl + comma | Preferences |
+| Ctrl + Shift + ? | Keyboard shortcuts reference |
+
+All listed actions are also available through the graphical application menu.
 
 ## Architecture
 
@@ -137,7 +144,7 @@ vector/
 
 ## Development and validation
 
-The native Fedora CI workflow builds the GTK4 application. The separate Linux CI workflow covers the Rust prototype.
+The native Fedora CI workflow builds the GTK4 application, validates staged installation and desktop integration, and runs a headless X11 shell lifecycle smoke test that checks PTY attachment. The separate Linux CI workflow covers the Rust prototype.
 
 ```bash
 meson compile -C build-native
@@ -154,9 +161,9 @@ Manual desktop testing is still required for session lifecycle, Unicode, clipboa
 
 ## Roadmap
 
-- Terminal search and scrollbar.
-- Preferences, custom fonts, themes and persistent configuration.
-- Multiple windows and improved session management.
+- Interactive regression tests for search, clipboard, input and preferences.
+- Session management and protection against accidental process termination.
+- Wayland runtime validation.
 - Accessibility and compatibility testing.
 - Performance benchmarks and stability checks.
 - RPM and Flatpak distribution.
