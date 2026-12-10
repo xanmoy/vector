@@ -61,7 +61,15 @@ static void close_window_response(AdwMessageDialog *dialog, const gchar *respons
         gtk_window_destroy(win);
 }
 static gboolean confirm_close_window(GtkWindow *win, AdwTabView *view) {
-    if (adw_tab_view_get_n_pages(view) == 0) return FALSE;
+    gboolean live = FALSE;
+    for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
+        AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
+        if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
+            live = TRUE;
+            break;
+        }
+    }
+    if (!live) return FALSE;
     if (g_object_get_data(G_OBJECT(win), "vector-window-close-pending")) return TRUE;
     g_object_set_data(G_OBJECT(win), "vector-window-close-pending", GINT_TO_POINTER(1));
     AdwMessageDialog *dialog = ADW_MESSAGE_DIALOG(adw_message_dialog_new(win,
@@ -93,7 +101,10 @@ static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data)
 static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
     (void)pid; (void)data;
     if (error && term) {
-        gchar *message = g_strdup_printf("Shell startup failed: %s\r\n", error->message);
+        GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
+        if (session)
+            g_object_set_data(G_OBJECT(session), "shell-exited", GINT_TO_POINTER(1));
+        gchar *message = g_strdup_printf("Shell startup failed: %s\r\nClose this tab and open a new session to retry.\r\n", error->message);
         vte_terminal_feed(term, message, -1);
         g_free(message);
     }
