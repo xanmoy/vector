@@ -423,7 +423,7 @@ static void search_step(GtkButton *button, AdwTabView *view) {
     search_feedback(view, found ? "" : "No matches");
 }
 static void show_shortcuts(AdwTabView *view) {
-    GtkWidget *window = gtk_window_new();
+    GtkWidget *window = adw_window_new();
     gtk_window_set_title(GTK_WINDOW(window), "Keyboard Shortcuts");
     gtk_window_set_transient_for(GTK_WINDOW(window), GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view))));
     gtk_window_set_destroy_with_parent(GTK_WINDOW(window), TRUE);
@@ -464,7 +464,11 @@ static void show_shortcuts(AdwTabView *view) {
         gtk_grid_attach(GTK_GRID(grid), shortcut, 1, i, 1, 1);
     }
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), grid);
-    gtk_window_set_child(GTK_WINDOW(window), scroll);
+    GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(layout), adw_header_bar_new());
+    gtk_widget_set_vexpand(scroll, TRUE);
+    gtk_box_append(GTK_BOX(layout), scroll);
+    adw_window_set_content(ADW_WINDOW(window), layout);
     gtk_window_present(GTK_WINDOW(window));
 }
 static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
