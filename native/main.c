@@ -532,7 +532,7 @@ static void search_closed(GtkSearchBar *bar, GParamSpec *pspec, AdwTabView *view
     for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
         AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
         VteTerminal *term = g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal");
-        vte_terminal_search_set_regex(term, NULL, 0);
+        if (term) vte_terminal_search_set_regex(term, NULL, 0);
     }
     GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
     gtk_editable_set_text(GTK_EDITABLE(entry), "");
