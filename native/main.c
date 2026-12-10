@@ -628,13 +628,14 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
     if (g_str_equal(name, "previous-tab")) { adw_tab_view_select_previous_page(view); return; }
     if (g_str_equal(name, "close-tab")) { AdwTabPage *page = adw_tab_view_get_selected_page(view); if (page) adw_tab_view_close_page(view, page); return; }
     if (!term) return;
-    if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+    if (g_str_equal(name, "copy")) {
+        /* Preserve the existing clipboard when no terminal text is selected. */
+        if (vte_terminal_get_has_selection(term))
+            vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+    }
     else if (g_str_equal(name, "reset")) vte_terminal_reset(term, TRUE, FALSE);
     else if (g_str_equal(name, "select-all")) vte_terminal_select_all(term);
-    else if (g_str_equal(name, "next-tab")) adw_tab_view_select_next_page(view);
-    else if (g_str_equal(name, "previous-tab")) adw_tab_view_select_previous_page(view);
     else if (g_str_equal(name, "paste")) vte_terminal_paste_clipboard(term);
-    else if (g_str_equal(name, "close-tab")) adw_tab_view_close_page(view, adw_tab_view_get_selected_page(view));
     else if (g_str_equal(name, "zoom-in")) vte_terminal_set_font_scale(term, MIN(3.0, vte_terminal_get_font_scale(term)+0.1));
     else if (g_str_equal(name, "zoom-out")) vte_terminal_set_font_scale(term, MAX(0.5, vte_terminal_get_font_scale(term)-0.1));
     else if (g_str_equal(name, "zoom-reset")) vte_terminal_set_font_scale(term, 1.0);
