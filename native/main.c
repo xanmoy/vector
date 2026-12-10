@@ -121,13 +121,18 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     else if (!g_key_file_save_to_file(key, path, &error))
         gtk_label_set_text(status, error->message);
     else {
-        AdwTabView *view = g_object_get_data(G_OBJECT(dialog), "tab-view");
-        for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
-            AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
-            VteTerminal *term = g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal");
-            if (term) apply_preferences_from_key(term, key);
+        GtkWindow *parent = gtk_window_get_transient_for(dialog);
+        GtkApplication *app = gtk_window_get_application(parent);
+        for (GList *item = gtk_application_get_windows(app); item; item = item->next) {
+            AdwTabView *view = g_object_get_data(G_OBJECT(item->data), "vector-tab-view");
+            if (!view) continue;
+            for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
+                AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
+                VteTerminal *term = g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal");
+                if (term) apply_preferences_from_key(term, key);
+            }
         }
-        gtk_label_set_text(status, "Saved and applied to this window. New sessions use these settings.");
+        gtk_label_set_text(status, "Saved and applied to all terminal windows.");
     }
     g_clear_error(&error);
     g_free(path);
@@ -167,7 +172,7 @@ static void preferences(AdwTabView *view) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(cursor), g_strcmp0(shape, "ibeam") == 0 ? 1 : g_strcmp0(shape, "underline") == 0 ? 2 : 0);
     g_free(shape);
     g_key_file_unref(key);
-    GtkWidget *status = gtk_label_new("Saving applies changes to this window and future sessions.");
+    GtkWidget *status = gtk_label_new("Saving applies changes to all terminal windows and future sessions.");
     gtk_label_set_wrap(GTK_LABEL(status), TRUE);
     GtkWidget *save = gtk_button_new_with_label("Save Preferences");
     gtk_widget_add_css_class(save, "suggested-action");
@@ -182,7 +187,6 @@ static void preferences(AdwTabView *view) {
     }
     gtk_box_append(GTK_BOX(box), save);
     gtk_box_append(GTK_BOX(box), status);
-    g_object_set_data(G_OBJECT(dialog), "tab-view", view);
     g_object_set_data(G_OBJECT(dialog), "font", font);
     g_object_set_data(G_OBJECT(dialog), "theme", theme);
     g_object_set_data(G_OBJECT(dialog), "lines", lines);
@@ -387,6 +391,7 @@ static void activate(GtkApplication *app, gpointer data) {
     GtkWidget *header = adw_header_bar_new();
     gtk_widget_add_css_class(header, "vector-header");
     GtkWidget *view = GTK_WIDGET(adw_tab_view_new());
+    g_object_set_data(G_OBJECT(win), "vector-tab-view", view);
     GtkWidget *bar = GTK_WIDGET(adw_tab_bar_new());
     adw_tab_bar_set_autohide(ADW_TAB_BAR(bar), TRUE);
     adw_tab_bar_set_view(ADW_TAB_BAR(bar), ADW_TAB_VIEW(view));
