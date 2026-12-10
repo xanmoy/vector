@@ -33,7 +33,8 @@ static void close_tab_response(AdwMessageDialog *dialog, const gchar *response, 
 }
 static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer data) {
     (void)data;
-    if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
+    if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal") ||
+        g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
         adw_tab_view_close_page_finish(view, page, TRUE);
         return TRUE;
     }
@@ -64,7 +65,8 @@ static gboolean confirm_close_window(GtkWindow *win, AdwTabView *view) {
     gboolean live = FALSE;
     for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
         AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
-        if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
+        if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal") &&
+            !g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
             live = TRUE;
             break;
         }
