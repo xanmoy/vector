@@ -364,11 +364,17 @@ static void new_tab(AdwTabView *view) {
     g_signal_connect_object(term, "window-title-changed", G_CALLBACK(title_changed), view, 0);
     g_signal_connect_object(term, "child-exited", G_CALLBACK(exited), view, 0);
     const gchar *shell = g_getenv("SHELL");
+    gchar *login_shell = NULL;
+    if (!shell || !g_path_is_absolute(shell) || !g_file_test(shell, G_FILE_TEST_IS_EXECUTABLE) || !g_file_test(shell, G_FILE_TEST_IS_REGULAR)) {
+        login_shell = vte_get_user_shell();
+        shell = login_shell;
+    }
     if (!shell || !g_path_is_absolute(shell) || !g_file_test(shell, G_FILE_TEST_IS_EXECUTABLE) || !g_file_test(shell, G_FILE_TEST_IS_REGULAR))
         shell = "/bin/sh";
     gchar *argv[] = {(gchar *)shell, NULL};
     vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, directory ? directory : g_get_home_dir(), argv,
         NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, -1, NULL, spawned, NULL);
+    g_free(login_shell);
     g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
 }
