@@ -14,7 +14,40 @@ static void exited(VteTerminal *term, gint status, AdwTabView *view) {
     GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
     if (!session || !gtk_widget_is_ancestor(session, GTK_WIDGET(view))) return;
     AdwTabPage *page = adw_tab_view_get_page(view, session);
-    if (page) adw_tab_view_close_page(view, page);
+    if (page) {
+        g_object_set_data(G_OBJECT(session), "shell-exited", GINT_TO_POINTER(1));
+        adw_tab_view_close_page(view, page);
+    }
+}
+/* Confirm explicit closure of live sessions, but never prompt on normal shell exit. */
+static void close_tab_response(AdwMessageDialog *dialog, const gchar *response, gpointer data) {
+    (void)dialog;
+    AdwTabPage *page = ADW_TAB_PAGE(data);
+    AdwTabView *view = g_object_get_data(G_OBJECT(dialog), "vector-close-view");
+    if (gtk_widget_is_ancestor(adw_tab_page_get_child(page), GTK_WIDGET(view)))
+        adw_tab_view_close_page_finish(view, page, g_str_equal(response, "close") ||
+            g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited") != NULL);
+}
+static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer data) {
+    (void)data;
+    if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) {
+        adw_tab_view_close_page_finish(view, page, TRUE);
+        return TRUE;
+    }
+    GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
+    AdwMessageDialog *dialog = ADW_MESSAGE_DIALOG(adw_message_dialog_new(parent,
+        "Close terminal tab?", "Closing this tab may terminate its shell and running commands."));
+    adw_message_dialog_add_responses(dialog, "cancel", "Cancel", "close", "Close Tab", NULL);
+    adw_message_dialog_set_response_appearance(dialog, "close", ADW_RESPONSE_DESTRUCTIVE);
+    adw_message_dialog_set_default_response(dialog, "cancel");
+    adw_message_dialog_set_close_response(dialog, "cancel");
+    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
+    g_object_set_data_full(G_OBJECT(dialog), "vector-close-view", g_object_ref(view), g_object_unref);
+    g_object_set_data_full(G_OBJECT(dialog), "vector-close-page", g_object_ref(page), g_object_unref);
+    g_signal_connect(dialog, "response", G_CALLBACK(close_tab_response), page);
+    gtk_window_present(GTK_WINDOW(dialog));
+    return TRUE;
 }
 static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
     (void)pspec;
@@ -504,6 +537,7 @@ static void activate(GtkApplication *app, gpointer data) {
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "select-all", "<Ctrl><Shift>a");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "next-tab", "<Ctrl>Page_Down");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "previous-tab", "<Ctrl>Page_Up");
+    g_signal_connect(view, "close-page", G_CALLBACK(confirm_close_tab), NULL);
     g_signal_connect(view, "notify::n-pages", G_CALLBACK(pages_changed), win);
     g_signal_connect(view, "notify::selected-page", G_CALLBACK(selected_changed), NULL);
     new_tab(ADW_TAB_VIEW(view));
