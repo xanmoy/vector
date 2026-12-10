@@ -245,11 +245,19 @@ static void new_tab(AdwTabView *view) {
     g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
 }
+static void search_feedback(AdwTabView *view, const gchar *message) {
+    GtkLabel *label = g_object_get_data(G_OBJECT(view), "search-status");
+    if (label) gtk_label_set_text(label, message);
+}
 static void search_changed(GtkSearchEntry *entry, AdwTabView *view) {
     VteTerminal *term = active(view);
     if (!term) return;
     const gchar *query = gtk_editable_get_text(GTK_EDITABLE(entry));
-    if (!*query) { vte_terminal_search_set_regex(term, NULL, 0); return; }
+    if (!*query) {
+        vte_terminal_search_set_regex(term, NULL, 0);
+        search_feedback(view, "");
+        return;
+    }
     gchar *pattern = g_regex_escape_string(query, -1);
     GError *error = NULL;
     VteRegex *regex = vte_regex_new_for_search(pattern, -1, VECTOR_SEARCH_MULTILINE, &error);
@@ -258,7 +266,10 @@ static void search_changed(GtkSearchEntry *entry, AdwTabView *view) {
         vte_terminal_search_set_regex(term, regex, 0);
         vte_regex_unref(regex);
         vte_terminal_search_set_wrap_around(term, TRUE);
-        vte_terminal_search_find_previous(term);
+        search_feedback(view, vte_terminal_search_find_previous(term) ? "" : "No matches");
+    } else {
+        vte_terminal_search_set_regex(term, NULL, 0);
+        search_feedback(view, "Search unavailable");
     }
     g_clear_error(&error);
 }
@@ -272,19 +283,23 @@ static void search_closed(GtkSearchBar *bar, GParamSpec *pspec, AdwTabView *view
     }
     GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
     gtk_editable_set_text(GTK_EDITABLE(entry), "");
+    search_feedback(view, "");
     VteTerminal *term = active(view);
     if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
 }
 static void search_activate(GtkSearchEntry *entry, AdwTabView *view) {
-    (void)entry;
     VteTerminal *term = active(view);
-    if (term) vte_terminal_search_find_next(term);
+    if (term && *gtk_editable_get_text(GTK_EDITABLE(entry)))
+        search_feedback(view, vte_terminal_search_find_next(term) ? "" : "No matches");
 }
 static void search_step(GtkButton *button, AdwTabView *view) {
     VteTerminal *term = active(view);
     if (!term) return;
-    if (g_object_get_data(G_OBJECT(button), "next")) vte_terminal_search_find_next(term);
-    else vte_terminal_search_find_previous(term);
+    GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
+    if (!*gtk_editable_get_text(GTK_EDITABLE(entry))) return;
+    gboolean found = g_object_get_data(G_OBJECT(button), "next")
+        ? vte_terminal_search_find_next(term) : vte_terminal_search_find_previous(term);
+    search_feedback(view, found ? "" : "No matches");
 }
 static void show_shortcuts(AdwTabView *view) {
     GtkWidget *window = gtk_window_new();
@@ -456,6 +471,10 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_box_append(GTK_BOX(search_box), entry);
     gtk_box_append(GTK_BOX(search_box), prev);
     gtk_box_append(GTK_BOX(search_box), next);
+    GtkWidget *search_status = gtk_label_new("");
+    gtk_widget_add_css_class(search_status, "dim-label");
+    gtk_box_append(GTK_BOX(search_box), search_status);
+    g_object_set_data(G_OBJECT(view), "search-status", search_status);
     gtk_search_bar_set_child(GTK_SEARCH_BAR(search), search_box);
     gtk_search_bar_connect_entry(GTK_SEARCH_BAR(search), GTK_EDITABLE(entry));
     gtk_search_bar_set_show_close_button(GTK_SEARCH_BAR(search), TRUE);
