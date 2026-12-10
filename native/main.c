@@ -16,7 +16,8 @@ static void exited(VteTerminal *term, gint status, AdwTabView *view) {
     AdwTabPage *page = adw_tab_view_get_page(view, session);
     if (page) {
         g_object_set_data(G_OBJECT(session), "shell-exited", GINT_TO_POINTER(1));
-        adw_tab_view_close_page(view, page);
+        if (!g_object_get_data(G_OBJECT(session), "close-pending"))
+            adw_tab_view_close_page(view, page);
     }
 }
 /* Confirm explicit closure of live sessions, but never prompt on normal shell exit. */
@@ -24,9 +25,11 @@ static void close_tab_response(AdwMessageDialog *dialog, const gchar *response, 
     (void)dialog;
     AdwTabPage *page = ADW_TAB_PAGE(data);
     AdwTabView *view = g_object_get_data(G_OBJECT(dialog), "vector-close-view");
-    if (gtk_widget_is_ancestor(adw_tab_page_get_child(page), GTK_WIDGET(view)))
+    GtkWidget *session = adw_tab_page_get_child(page);
+    g_object_set_data(G_OBJECT(session), "close-pending", NULL);
+    if (gtk_widget_is_ancestor(session, GTK_WIDGET(view)))
         adw_tab_view_close_page_finish(view, page, g_str_equal(response, "close") ||
-            g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited") != NULL);
+            g_object_get_data(G_OBJECT(session), "shell-exited") != NULL);
 }
 static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer data) {
     (void)data;
@@ -34,6 +37,7 @@ static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer d
         adw_tab_view_close_page_finish(view, page, TRUE);
         return TRUE;
     }
+    g_object_set_data(G_OBJECT(adw_tab_page_get_child(page)), "close-pending", GINT_TO_POINTER(1));
     GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
     AdwMessageDialog *dialog = ADW_MESSAGE_DIALOG(adw_message_dialog_new(parent,
         "Close terminal tab?", "Closing this tab may terminate its shell and running commands."));
