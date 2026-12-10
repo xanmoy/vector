@@ -1,0 +1,40 @@
+name: Native Ubuntu CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev xvfb xauth dbus-x11 desktop-file-utils
+      - run: meson setup build-native native
+      - run: meson compile -C build-native
+      - name: Validate staged installation
+        run: |
+          DESTDIR="$PWD/stage" meson install -C build-native
+          test -x stage/usr/local/bin/vector
+          desktop-file-validate stage/usr/local/share/applications/dev.xanmoy.Vector.desktop
+          test -s stage/usr/local/share/icons/hicolor/512x512/apps/dev.xanmoy.Vector.png
+      - name: Exercise native shell startup and exit
+        run: |
+          cat > "$PWD/smoke-shell" <<'EOF'
+          #!/bin/sh
+          set -eu
+          test -t 0
+          test -t 1
+          test -t 2
+          printf 'PTY ready\n' > "$VECTOR_SMOKE_MARKER"
+          exit 0
+          EOF
+          chmod +x "$PWD/smoke-shell"
+          export SHELL="$PWD/smoke-shell"
+          export VECTOR_SMOKE_MARKER="$PWD/smoke-pty-ready"
+          export GDK_BACKEND=x11
+          export XDG_CONFIG_HOME="$PWD/smoke-config"
+          rm -f "$VECTOR_SMOKE_MARKER"
+          timeout 30s xvfb-run -a dbus-run-session -- ./build-native/vector
+          test "$(cat "$VECTOR_SMOKE_MARKER")" = "PTY ready"
