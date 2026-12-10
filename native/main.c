@@ -189,7 +189,9 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     g_key_file_set_string(key, "terminal", "font", name ? name : "Monospace 12");
     g_free(name);
     g_key_file_set_string(key, "terminal", "theme", gtk_drop_down_get_selected(theme) == 1 ? "light" : "dark");
-    g_key_file_set_integer(key, "terminal", "scrollback", gtk_spin_button_get_value_as_int(lines));
+    /* Commit pending typed text before reading the spin button value. */
+    gtk_spin_button_update(lines);
+    g_key_file_set_integer(key, "terminal", "scrollback", CLAMP(gtk_spin_button_get_value_as_int(lines), 100, 200000));
     guint shape = gtk_drop_down_get_selected(cursor);
     g_key_file_set_string(key, "terminal", "cursor", shape == 1 ? "ibeam" : shape == 2 ? "underline" : "block");
     gchar *dir = g_build_filename(g_get_user_config_dir(), "vector", NULL);
