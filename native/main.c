@@ -538,6 +538,24 @@ static void add_action(GtkApplication *app, GtkWindow *win, AdwTabView *view, co
     gtk_application_set_accels_for_action(app, full, accels);
     g_free(full);
 }
+static void hide_action_panel(GtkToggleButton *button) {
+    gtk_toggle_button_set_active(button, FALSE);
+}
+static void dismiss_action_panel(GtkGestureClick *gesture, gint n, gdouble x, gdouble y, GtkToggleButton *button) {
+    (void)n;
+    GtkWidget *box = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+    GtkWidget *picked = gtk_widget_pick(box, x, y, GTK_PICK_DEFAULT);
+    if (picked && (picked == GTK_WIDGET(button) || gtk_widget_is_ancestor(picked, GTK_WIDGET(button)))) return;
+    hide_action_panel(button);
+}
+static gboolean action_panel_key(GtkEventControllerKey *controller, guint key, guint code, GdkModifierType state, GtkToggleButton *button) {
+    (void)controller; (void)code; (void)state;
+    if (key == GDK_KEY_Escape && gtk_toggle_button_get_active(button)) {
+        hide_action_panel(button);
+        return TRUE;
+    }
+    return FALSE;
+}
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
     GKeyFile *initial_preferences = load_preferences();
@@ -549,6 +567,7 @@ static void activate(GtkApplication *app, gpointer data) {
     css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
         ".vector-terminal { padding: 12px; }"
+        ".vector-action-panel { background-color: @popover_bg_color; color: @popover_fg_color; border-radius: 10px; padding: 6px; min-width: 220px; box-shadow: 0 3px 12px alpha(black, 0.35); }"
         ".vector-header { min-height: 40px; padding: 0 6px; }"
         ".vector-history scrollbar { min-width: 8px; }"
         ".vector-settings-sidebar { padding: 8px; }");
@@ -610,13 +629,40 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_widget_set_tooltip_text(find_button, "Find in terminal (Ctrl+Shift+F)");
     gtk_accessible_update_property(GTK_ACCESSIBLE(find_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Find in terminal", -1);
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), find_button);
-    GtkWidget *menu_button = gtk_menu_button_new();
-    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
+    GtkWidget *menu_button = gtk_toggle_button_new();
+    gtk_button_set_icon_name(GTK_BUTTON(menu_button), "open-menu-symbolic");
     gtk_widget_set_tooltip_text(menu_button, "Terminal actions");
     gtk_accessible_update_property(GTK_ACCESSIBLE(menu_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Terminal actions", -1);
-    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
-    g_object_unref(menu);
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), menu_button);
+    GtkWidget *menu_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_add_css_class(menu_panel, "vector-action-panel");
+    gtk_widget_set_halign(menu_panel, GTK_ALIGN_END);
+    gtk_widget_set_valign(menu_panel, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(menu_panel, 48);
+    gtk_widget_set_margin_end(menu_panel, 100);
+    for (gint i = 0; i < g_menu_model_get_n_items(G_MENU_MODEL(menu)); i++) {
+        GMenuModel *group = g_menu_model_get_item_link(G_MENU_MODEL(menu), i, G_MENU_LINK_SECTION);
+        if (!group) continue;
+        if (i > 0) gtk_box_append(GTK_BOX(menu_panel), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+        for (gint j = 0; j < g_menu_model_get_n_items(group); j++) {
+            gchar *label = NULL, *action_name = NULL;
+            g_menu_model_get_item_attribute(group, j, G_MENU_ATTRIBUTE_LABEL, "s", &label);
+            g_menu_model_get_item_attribute(group, j, G_MENU_ATTRIBUTE_ACTION, "s", &action_name);
+            if (label && action_name) {
+                GtkWidget *item = gtk_button_new_with_label(label);
+                gtk_widget_add_css_class(item, "flat");
+                gtk_widget_set_halign(gtk_button_get_child(GTK_BUTTON(item)), GTK_ALIGN_START);
+                gtk_actionable_set_action_name(GTK_ACTIONABLE(item), action_name);
+                g_signal_connect_swapped(item, "clicked", G_CALLBACK(hide_action_panel), menu_button);
+                gtk_box_append(GTK_BOX(menu_panel), item);
+            }
+            g_free(label);
+            g_free(action_name);
+        }
+        g_object_unref(group);
+    }
+    g_object_unref(menu);
+    g_object_bind_property(menu_button, "active", menu_panel, "visible", G_BINDING_SYNC_CREATE);
     gtk_box_append(GTK_BOX(box), header);
     gtk_box_append(GTK_BOX(box), bar);
     GtkWidget *search = gtk_search_bar_new();
@@ -648,7 +694,19 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_box_append(GTK_BOX(box), search);
     gtk_widget_set_vexpand(view, TRUE);
     gtk_box_append(GTK_BOX(box), view);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), box);
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), box);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), menu_panel);
+    gtk_overlay_set_measure_overlay(GTK_OVERLAY(overlay), menu_panel, FALSE);
+    GtkGesture *dismiss = gtk_gesture_click_new();
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(dismiss), GTK_PHASE_CAPTURE);
+    g_signal_connect(dismiss, "pressed", G_CALLBACK(dismiss_action_panel), menu_button);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(dismiss));
+    GtkEventController *keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(action_panel_key), menu_button);
+    gtk_widget_add_controller(overlay, keys);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), overlay);
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "shortcuts", "<Ctrl><Shift>question");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "preferences", "<Ctrl>comma");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "new-window", "<Ctrl><Shift>n");
