@@ -94,6 +94,7 @@ static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
         g_free(message);
     }
 }
+#if !VTE_CHECK_VERSION(0, 76, 0)
 static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y, gpointer data) {
     (void)n;
     GtkWidget *term = GTK_WIDGET(data);
@@ -114,6 +115,7 @@ static void context_menu(GtkGestureClick *gesture, gint n, gdouble x, gdouble y,
     gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
     gtk_popover_popup(GTK_POPOVER(popup));
 }
+#endif
 static void title_changed(VteTerminal *term, AdwTabView *view) {
     GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
     if (!session || !gtk_widget_is_ancestor(session, GTK_WIDGET(view))) return;
@@ -278,11 +280,23 @@ static void new_tab(AdwTabView *view) {
     }
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
     gtk_widget_add_css_class(GTK_WIDGET(term), "vector-terminal");
+    GMenu *context = g_menu_new();
+    g_menu_append(context, "Copy", "win.copy");
+    g_menu_append(context, "Paste", "win.paste");
+    g_menu_append(context, "Select All", "win.select-all");
+    g_menu_append(context, "Find", "win.find");
+    g_menu_append(context, "New Tab", "win.new-tab");
+    g_menu_append(context, "Preferences", "win.preferences");
+#if VTE_CHECK_VERSION(0, 76, 0)
+    vte_terminal_set_context_menu_model(term, G_MENU_MODEL(context));
+#else
     GtkGesture *click = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 3);
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
-    g_signal_connect(click, "pressed", G_CALLBACK(context_menu), term);
+    g_signal_connect(click, "released", G_CALLBACK(context_menu), term);
     gtk_widget_add_controller(GTK_WIDGET(term), GTK_EVENT_CONTROLLER(click));
+#endif
+    g_object_unref(context);
     vte_terminal_set_mouse_autohide(term, TRUE);
     vte_terminal_set_scroll_on_output(term, FALSE);
     vte_terminal_set_scroll_on_keystroke(term, TRUE);
