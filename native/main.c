@@ -93,7 +93,8 @@ static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data)
     VteTerminal *term = active(view);
     GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
     GtkSearchEntry *entry = g_object_get_data(G_OBJECT(view), "search-entry");
-    if (bar && entry && gtk_search_bar_get_search_mode(bar)) {
+    if (!term && bar) gtk_search_bar_set_search_mode(bar, FALSE);
+    if (term && bar && entry && gtk_search_bar_get_search_mode(bar)) {
         search_changed(entry, view);
         gtk_widget_grab_focus(GTK_WIDGET(entry));
     } else if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
@@ -177,7 +178,7 @@ static void apply_preferences(VteTerminal *term) {
     apply_preferences_from_key(term, key);
     g_key_file_unref(key);
 }
-static void save_preferences(GtkButton *button, GtkWindow *dialog) {
+static void save_preferences(GtkButton *button, GtkWidget *dialog) {
     (void)button;
     GtkFontButton *font = g_object_get_data(G_OBJECT(dialog), "font");
     GtkDropDown *theme = g_object_get_data(G_OBJECT(dialog), "theme");
@@ -203,7 +204,7 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
         gtk_label_set_text(status, error->message);
     else {
         apply_interface_theme(key);
-        GtkWindow *parent = gtk_window_get_transient_for(dialog);
+        GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(dialog));
         GtkApplication *app = gtk_window_get_application(parent);
         for (GList *item = gtk_application_get_windows(app); item; item = item->next) {
             AdwTabView *view = g_object_get_data(G_OBJECT(item->data), "vector-tab-view");
@@ -221,14 +222,25 @@ static void save_preferences(GtkButton *button, GtkWindow *dialog) {
     g_free(dir);
     g_key_file_unref(key);
 }
+static void discard_settings(GtkButton *button, GtkWidget *layout) {
+    (void)button;
+    GtkWidget *ancestor = gtk_widget_get_ancestor(layout, ADW_TYPE_TAB_VIEW);
+    if (ancestor) {
+        AdwTabView *view = ADW_TAB_VIEW(ancestor);
+        adw_tab_view_close_page(view, adw_tab_view_get_page(view, layout));
+    }
+}
 static void preferences(AdwTabView *view) {
-    GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
-    GtkWidget *dialog = adw_window_new();
-    gtk_window_set_title(GTK_WINDOW(dialog), "Vector Preferences");
-    gtk_window_set_transient_for(GTK_WINDOW(dialog), parent);
-    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
-    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 850, 540);
+    for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
+        AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
+        if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "vector-settings")) {
+            adw_tab_view_set_selected_page(view, page);
+            return;
+        }
+    }
+    GtkWidget *dialog = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    g_object_set_data(G_OBJECT(dialog), "vector-settings", GINT_TO_POINTER(1));
+    g_object_set_data(G_OBJECT(dialog), "shell-exited", GINT_TO_POINTER(1));
     GKeyFile *key = load_preferences();
     gchar *name = g_key_file_get_string(key, "terminal", "font", NULL);
     GtkWidget *font = gtk_font_button_new_with_font(name && *name ? name : "Monospace 12");
@@ -257,7 +269,7 @@ static void preferences(AdwTabView *view) {
     GtkWidget *save = gtk_button_new_with_label("Save");
     gtk_widget_add_css_class(save, "suggested-action");
     GtkWidget *discard = gtk_button_new_with_label("Discard changes");
-    g_signal_connect_swapped(discard, "clicked", G_CALLBACK(gtk_window_destroy), dialog);
+    g_signal_connect(discard, "clicked", G_CALLBACK(discard_settings), dialog);
     GtkWidget *stack = gtk_stack_new();
     gtk_stack_set_hhomogeneous(GTK_STACK(stack), FALSE);
     gtk_widget_set_hexpand(stack, TRUE);
@@ -315,13 +327,15 @@ static void preferences(AdwTabView *view) {
     g_object_set_data(G_OBJECT(dialog), "cursor", cursor);
     g_object_set_data(G_OBJECT(dialog), "status", status);
     g_signal_connect(save, "clicked", G_CALLBACK(save_preferences), dialog);
-    GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_box_append(GTK_BOX(layout), adw_header_bar_new());
-    gtk_box_append(GTK_BOX(layout), body);
-    gtk_box_append(GTK_BOX(layout), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    gtk_box_append(GTK_BOX(layout), footer);
-    adw_window_set_content(ADW_WINDOW(dialog), layout);
-    gtk_window_present(GTK_WINDOW(dialog));
+    gtk_box_append(GTK_BOX(dialog), body);
+    gtk_box_append(GTK_BOX(dialog), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    gtk_box_append(GTK_BOX(dialog), footer);
+    AdwTabPage *page = adw_tab_view_append(view, dialog);
+    adw_tab_page_set_title(page, "Settings");
+    GIcon *icon = g_themed_icon_new("preferences-system-symbolic");
+    adw_tab_page_set_icon(page, icon);
+    g_object_unref(icon);
+    adw_tab_view_set_selected_page(view, page);
 }
 static void new_tab(AdwTabView *view) {
     VteTerminal *previous = active(view);
@@ -511,11 +525,15 @@ static void action(GSimpleAction *a, GVariant *parameter, gpointer data) {
         return;
     }
     if (g_str_equal(name, "find")) {
+        if (!term) return;
         GtkSearchBar *bar = g_object_get_data(G_OBJECT(view), "search-bar");
         gtk_search_bar_set_search_mode(bar, TRUE);
         gtk_widget_grab_focus(g_object_get_data(G_OBJECT(view), "search-entry"));
         return;
     }
+    if (g_str_equal(name, "next-tab")) { adw_tab_view_select_next_page(view); return; }
+    if (g_str_equal(name, "previous-tab")) { adw_tab_view_select_previous_page(view); return; }
+    if (g_str_equal(name, "close-tab")) { AdwTabPage *page = adw_tab_view_get_selected_page(view); if (page) adw_tab_view_close_page(view, page); return; }
     if (!term) return;
     if (g_str_equal(name, "copy")) vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
     else if (g_str_equal(name, "reset")) vte_terminal_reset(term, TRUE, FALSE);
