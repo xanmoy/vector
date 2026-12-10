@@ -276,6 +276,7 @@ static void preferences(AdwTabView *view) {
         gtk_stack_add_titled(GTK_STACK(stack), scroll, page == 0 ? "appearance" : "history", page == 0 ? "Appearance" : "Terminal history");
     }
     GtkWidget *sidebar = gtk_stack_sidebar_new();
+    gtk_widget_add_css_class(sidebar, "vector-settings-sidebar");
     gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), GTK_STACK(stack));
     gtk_widget_set_size_request(sidebar, 190, -1);
     GtkWidget *body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -345,6 +346,7 @@ static void new_tab(AdwTabView *view) {
     vte_terminal_set_font_scale(term, 1.0);
     apply_preferences(term);
     GtkWidget *session = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(session, "vector-history");
     gtk_widget_set_hexpand(GTK_WIDGET(term), TRUE);
     gtk_widget_set_vexpand(GTK_WIDGET(term), TRUE);
     GtkAdjustment *adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(term));
@@ -524,7 +526,9 @@ static void activate(GtkApplication *app, gpointer data) {
     css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
         ".vector-terminal { padding: 12px; }"
-        ".vector-header { min-height: 36px; padding: 0 8px; }");
+        ".vector-header { min-height: 40px; padding: 0 6px; }"
+        ".vector-history scrollbar { min-width: 8px; }"
+        ".vector-settings-sidebar { padding: 8px; }");
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(win), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_set_data_full(G_OBJECT(app), "vector-css", css, g_object_unref);
     }
@@ -544,6 +548,11 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_widget_set_tooltip_text(button, "New tab (Ctrl+Shift+T)");
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, "New tab", -1);
     adw_header_bar_pack_start(ADW_HEADER_BAR(header), button);
+    GtkWidget *settings_button = gtk_button_new_from_icon_name("preferences-system-symbolic");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(settings_button), "win.preferences");
+    gtk_widget_set_tooltip_text(settings_button, "Preferences (Ctrl+,)");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(settings_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Preferences", -1);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(header), settings_button);
     GMenu *menu = g_menu_new();
     GMenu *section;
     section = g_menu_new();
