@@ -49,6 +49,29 @@ static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer d
     gtk_window_present(GTK_WINDOW(dialog));
     return TRUE;
 }
+/* Window-manager close requests must not bypass live-session protection. */
+static void close_window_response(AdwMessageDialog *dialog, const gchar *response, GtkWindow *win) {
+    (void)dialog;
+    g_object_set_data(G_OBJECT(win), "vector-window-close-pending", NULL);
+    if (g_str_equal(response, "close"))
+        gtk_window_destroy(win);
+}
+static gboolean confirm_close_window(GtkWindow *win, AdwTabView *view) {
+    if (adw_tab_view_get_n_pages(view) == 0) return FALSE;
+    if (g_object_get_data(G_OBJECT(win), "vector-window-close-pending")) return TRUE;
+    g_object_set_data(G_OBJECT(win), "vector-window-close-pending", GINT_TO_POINTER(1));
+    AdwMessageDialog *dialog = ADW_MESSAGE_DIALOG(adw_message_dialog_new(win,
+        "Close terminal window?", "Closing this window may terminate all its shells and running commands."));
+    adw_message_dialog_add_responses(dialog, "cancel", "Cancel", "close", "Close Window", NULL);
+    adw_message_dialog_set_response_appearance(dialog, "close", ADW_RESPONSE_DESTRUCTIVE);
+    adw_message_dialog_set_default_response(dialog, "cancel");
+    adw_message_dialog_set_close_response(dialog, "cancel");
+    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
+    g_signal_connect_object(dialog, "response", G_CALLBACK(close_window_response), win, 0);
+    gtk_window_present(GTK_WINDOW(dialog));
+    return TRUE;
+}
 static void pages_changed(AdwTabView *view, GParamSpec *pspec, GtkWindow *win) {
     (void)pspec;
     if (adw_tab_view_get_n_pages(view) == 0) gtk_window_close(win);
@@ -537,6 +560,7 @@ static void activate(GtkApplication *app, gpointer data) {
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "select-all", "<Ctrl><Shift>a");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "next-tab", "<Ctrl>Page_Down");
     add_action(app, GTK_WINDOW(win), ADW_TAB_VIEW(view), "previous-tab", "<Ctrl>Page_Up");
+    g_signal_connect_object(win, "close-request", G_CALLBACK(confirm_close_window), view, 0);
     g_signal_connect(view, "close-page", G_CALLBACK(confirm_close_tab), NULL);
     g_signal_connect(view, "notify::n-pages", G_CALLBACK(pages_changed), win);
     g_signal_connect(view, "notify::selected-page", G_CALLBACK(selected_changed), NULL);
