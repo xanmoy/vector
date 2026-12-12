@@ -10,7 +10,7 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev xvfb xauth dbus-x11 desktop-file-utils
+          sudo apt-get install -y build-essential meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev xvfb xauth dbus-x11 desktop-file-utils weston
       - run: meson setup build-native native
       - run: meson compile -C build-native
       - name: Validate staged installation
@@ -38,3 +38,26 @@ jobs:
           rm -f "$VECTOR_SMOKE_MARKER"
           timeout 30s xvfb-run -a dbus-run-session -- ./build-native/vector
           test "$(cat "$VECTOR_SMOKE_MARKER")" = "PTY ready"
+      - name: Exercise native Wayland shell startup and exit
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          export WAYLAND_DISPLAY=vector-ci
+          export GDK_BACKEND=wayland
+          export GSK_RENDERER=cairo
+          export SHELL="$PWD/smoke-shell"
+          export VECTOR_SMOKE_MARKER="$PWD/smoke-wayland-ready"
+          export XDG_CONFIG_HOME="$PWD/smoke-wayland-config"
+          dbus-run-session -- bash -eu -c '
+            weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 > weston.log 2>&1 &
+            compositor=$!
+            trap "kill $compositor 2>/dev/null || true" EXIT
+            for i in $(seq 1 100); do
+              test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+              kill -0 "$compositor" || { cat weston.log; exit 1; }
+              sleep 0.1
+            done
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" || { cat weston.log; exit 1; }
+            timeout 30s ./build-native/vector
+            test "$(cat "$VECTOR_SMOKE_MARKER")" = "PTY ready"
+          '
