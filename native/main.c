@@ -496,7 +496,7 @@ static void new_tab(AdwTabView *view) {
         shell = "/bin/sh";
     gchar *argv[] = {(gchar *)shell, NULL};
     vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, directory ? directory : g_get_home_dir(), argv,
-        NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, -1, NULL, spawned, NULL);
+        NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, 30000, NULL, spawned, NULL);
     g_free(login_shell);
     g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
