@@ -20,6 +20,10 @@ static void exited(VteTerminal *term, gint status, AdwTabView *view) {
             adw_tab_view_close_page(view, page);
     }
 }
+static void cancel_startup(GtkWidget *session) {
+    GCancellable *pending = g_object_get_data(G_OBJECT(session), "vector-spawn-cancellable");
+    if (pending) g_cancellable_cancel(pending);
+}
 /* Confirm explicit closure of live sessions, but never prompt on normal shell exit. */
 static void close_tab_response(AdwMessageDialog *dialog, const gchar *response, gpointer data) {
     (void)dialog;
@@ -27,9 +31,12 @@ static void close_tab_response(AdwMessageDialog *dialog, const gchar *response, 
     AdwTabView *view = g_object_get_data(G_OBJECT(dialog), "vector-close-view");
     GtkWidget *session = adw_tab_page_get_child(page);
     g_object_set_data(G_OBJECT(session), "close-pending", NULL);
-    if (gtk_widget_is_ancestor(session, GTK_WIDGET(view)))
-        adw_tab_view_close_page_finish(view, page, g_str_equal(response, "close") ||
-            g_object_get_data(G_OBJECT(session), "shell-exited") != NULL);
+    if (gtk_widget_is_ancestor(session, GTK_WIDGET(view))) {
+        gboolean close = g_str_equal(response, "close") ||
+            g_object_get_data(G_OBJECT(session), "shell-exited") != NULL;
+        if (close) cancel_startup(session);
+        adw_tab_view_close_page_finish(view, page, close);
+    }
 }
 static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer data) {
     (void)data;
@@ -58,8 +65,12 @@ static gboolean confirm_close_tab(AdwTabView *view, AdwTabPage *page, gpointer d
 static void close_window_response(AdwMessageDialog *dialog, const gchar *response, GtkWindow *win) {
     (void)dialog;
     g_object_set_data(G_OBJECT(win), "vector-window-close-pending", NULL);
-    if (g_str_equal(response, "close"))
+    if (g_str_equal(response, "close")) {
+        AdwTabView *view = g_object_get_data(G_OBJECT(win), "vector-tab-view");
+        for (int i = 0; i < adw_tab_view_get_n_pages(view); i++)
+            cancel_startup(adw_tab_page_get_child(adw_tab_view_get_nth_page(view, i)));
         gtk_window_destroy(win);
+    }
 }
 static gboolean confirm_close_window(GtkWindow *win, AdwTabView *view) {
     gboolean live = FALSE;
@@ -117,6 +128,10 @@ static void selected_changed(AdwTabView *view, GParamSpec *pspec, gpointer data)
 }
 static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
     (void)pid; (void)data;
+    if (term) {
+        GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
+        if (session) g_object_set_data(G_OBJECT(session), "vector-spawn-cancellable", NULL);
+    }
     if (error && term) {
         if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) return;
         GtkWidget *session = gtk_widget_get_parent(GTK_WIDGET(term));
@@ -495,8 +510,10 @@ static void new_tab(AdwTabView *view) {
     if (!shell || !g_path_is_absolute(shell) || !g_file_test(shell, G_FILE_TEST_IS_EXECUTABLE) || !g_file_test(shell, G_FILE_TEST_IS_REGULAR))
         shell = "/bin/sh";
     gchar *argv[] = {(gchar *)shell, NULL};
+    GCancellable *pending = g_cancellable_new();
+    g_object_set_data_full(G_OBJECT(session), "vector-spawn-cancellable", pending, g_object_unref);
     vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, directory ? directory : g_get_home_dir(), argv,
-        NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, 30000, NULL, spawned, NULL);
+        NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, 30000, pending, spawned, NULL);
     g_free(login_shell);
     g_free(directory);
     gtk_widget_grab_focus(GTK_WIDGET(term));
