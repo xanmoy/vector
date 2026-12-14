@@ -271,6 +271,8 @@ static void settings_command(GtkButton *button, AdwTabView *view) {
         for (int i = 0; i < adw_tab_view_get_n_pages(view); i++) {
             AdwTabPage *page = adw_tab_view_get_nth_page(view, i);
             if (!g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "terminal")) continue;
+            if (g_object_get_data(G_OBJECT(adw_tab_page_get_child(page)), "shell-exited")) continue;
+            if (!target) target = page;
             if (page == recent) { target = page; break; }
         }
         if (target) adw_tab_view_set_selected_page(view, target);
@@ -280,7 +282,7 @@ static void settings_command(GtkButton *button, AdwTabView *view) {
             if (settings) {
                 AdwTabPage *selected = adw_tab_view_get_selected_page(view);
                 GtkLabel *status = selected ? g_object_get_data(G_OBJECT(adw_tab_page_get_child(selected)), "status") : NULL;
-                if (status) gtk_label_set_text(status, "Select a terminal tab before running a session action.");
+                if (status) gtk_label_set_text(status, "No active terminal session. Open a new tab before running a session action.");
             }
             return;
         }
