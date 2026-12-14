@@ -275,6 +275,12 @@ static void settings_command(GtkButton *button, AdwTabView *view) {
             if (!target) target = page;
             if (page == recent) { target = page; break; }
         }
+        /* Never redirect an input or destructive action to an unrelated shell. */
+        gboolean requires_recent = g_str_equal(name, "paste") ||
+                                   g_str_equal(name, "reset") ||
+                                   g_str_equal(name, "close-tab");
+        gboolean needs_selection = requires_recent && target && target != recent;
+        if (needs_selection) target = NULL;
         if (target) adw_tab_view_set_selected_page(view, target);
         g_clear_object(&recent);
         if (!target) {
@@ -282,7 +288,9 @@ static void settings_command(GtkButton *button, AdwTabView *view) {
             if (settings) {
                 AdwTabPage *selected = adw_tab_view_get_selected_page(view);
                 GtkLabel *status = selected ? g_object_get_data(G_OBJECT(adw_tab_page_get_child(selected)), "status") : NULL;
-                if (status) gtk_label_set_text(status, "No active terminal session. Open a new tab before running a session action.");
+                if (status) gtk_label_set_text(status, needs_selection ?
+                    "The previous session has closed. Select the intended terminal before running this action." :
+                    "No active terminal session. Open a new tab before running a session action.");
             }
             return;
         }
